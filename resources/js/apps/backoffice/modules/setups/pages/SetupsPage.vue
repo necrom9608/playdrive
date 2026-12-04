@@ -36,6 +36,9 @@
                 <button v-else type="button" class="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-500" @click="openDeviceForm(null)">
                     <LinkIcon class="h-5 w-5" /> Toestel koppelen
                 </button>
+                <button v-if="tab === 'devices' && devices.some((d) => d.type === 'tablet')" type="button" class="inline-flex items-center gap-2 rounded-2xl border border-slate-700 px-4 py-3 text-sm font-semibold text-slate-200 transition hover:bg-slate-800" @click="tabletsOpen = true">
+                    <DevicePhoneMobileIcon class="h-5 w-5" /> Tablets
+                </button>
             </div>
         </div>
 
@@ -302,6 +305,8 @@
             @delete="removeDevice"
         />
 
+        <TabletsModal :open="tabletsOpen" @close="tabletsOpen = false" @launched="loadAll({ silent: true })" />
+
         <DeviceControlModal
             :open="control.open"
             :device="control.device"
@@ -340,6 +345,7 @@ import {
     LinkIcon,
     LockClosedIcon,
     PencilSquareIcon,
+    DevicePhoneMobileIcon,
     PhotoIcon,
     PlusIcon,
     PuzzlePieceIcon,
@@ -350,6 +356,7 @@ import {
 import SetupFormModal from '../components/SetupFormModal.vue'
 import DeviceFormModal from '../components/DeviceFormModal.vue'
 import DeviceControlModal from '../components/DeviceControlModal.vue'
+import TabletsModal from '../components/TabletsModal.vue'
 import SetupQrModal from '../components/SetupQrModal.vue'
 import DeviceGroupsPanel from '../components/DeviceGroupsPanel.vue'
 import PowerPanel from '../components/PowerPanel.vue'
@@ -393,6 +400,7 @@ const setupForm = reactive({ open: false, setup: null, error: '' })
 const deviceForm = reactive({ open: false, device: null, error: '' })
 const qr = reactive({ open: false, setup: null })
 const control = reactive({ open: false, device: null })
+const tabletsOpen = ref(false)
 const playscopeVersion = ref(null)
 const tabletVersion = ref(null)
 const groupsPanel = ref(null)

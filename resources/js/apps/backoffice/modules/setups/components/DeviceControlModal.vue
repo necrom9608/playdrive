@@ -79,7 +79,7 @@ sudo usermod -aG input $USER</pre>
                     Tonen
                 </button>
             </div>
-            <p class="text-xs text-slate-500">{{ isTablet ? 'Bovenaan het scherm van de tablet, over de pagina heen.' : 'Zichtbaar in Playscope. Tijdens een game ligt de game erboven.' }}</p>
+            <p class="text-xs text-slate-500">{{ isTablet ? 'Onderaan het scherm van de tablet, over de pagina heen.' : 'Zichtbaar in Playscope. Tijdens een game ligt de game erboven.' }}</p>
         </div>
 
         <!-- Inactiviteit: game afsluiten als niemand meer speelt -->

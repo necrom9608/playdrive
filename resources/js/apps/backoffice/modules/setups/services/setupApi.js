@@ -54,6 +54,23 @@ export function fetchDeviceCommands(id) {
 export function sendDeviceCommand(id, payload) {
     return apiFetch(`${BASE}/venue-devices/${id}/commands`, { method: 'POST', body: JSON.stringify(payload) })
 }
+// ── Playscope-tablets: games en alle tablets tegelijk ───────────────────────
+export function fetchTabletGames() {
+    return apiFetch(`${BASE}/tablet-games`)
+}
+export function createTabletGame(payload) {
+    return apiFetch(`${BASE}/tablet-games`, { method: 'POST', body: JSON.stringify(payload) })
+}
+export function updateTabletGame(id, payload) {
+    return apiFetch(`${BASE}/tablet-games/${id}`, { method: 'PUT', body: JSON.stringify(payload) })
+}
+export function deleteTabletGame(id) {
+    return apiFetch(`${BASE}/tablet-games/${id}`, { method: 'DELETE' })
+}
+/** { game_id (null = wachtscherm), room, device_ids } → { launched: [{device_id, name, seat, url}], games } */
+export function launchTablets(payload) {
+    return apiFetch(`${BASE}/tablet-games/launch`, { method: 'POST', body: JSON.stringify(payload) })
+}
 // Beheerpincode (Playscope: kioskmodus verlaten). pin = null wist de code.
 export function updateDeviceAdminPin(pin) {
     return apiFetch(`${BASE}/venue-devices/admin-pin`, { method: 'PUT', body: JSON.stringify({ pin }) })

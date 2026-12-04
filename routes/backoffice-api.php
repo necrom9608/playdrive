@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\Backoffice\RosterRoleController;
 use App\Http\Controllers\Api\Backoffice\DeviceGroupController;
 use App\Http\Controllers\Api\Backoffice\PowerController;
 use App\Http\Controllers\Api\Backoffice\SetupController;
+use App\Http\Controllers\Api\Backoffice\TabletGameController;
 use App\Http\Controllers\Api\Backoffice\VenueDeviceCommandController;
 use App\Http\Controllers\Api\Backoffice\VenueDeviceController;
 use App\Http\Controllers\Api\Backoffice\GameController;
@@ -129,6 +130,12 @@ Route::prefix('api/backoffice')->group(function () {
         // Bediening op afstand (Playscope): game stoppen, herstarten, bericht, ...
         Route::get('/venue-devices/{venueDevice}/commands', [VenueDeviceCommandController::class, 'index']);
         Route::post('/venue-devices/{venueDevice}/commands', [VenueDeviceCommandController::class, 'store']);
+        // Playscope-tablets: games (url-sjablonen) en alle tablets tegelijk op een game zetten
+        Route::get('/tablet-games', [TabletGameController::class, 'index']);
+        Route::post('/tablet-games', [TabletGameController::class, 'store']);
+        Route::post('/tablet-games/launch', [TabletGameController::class, 'launch']);   // vóór {tabletGame}
+        Route::put('/tablet-games/{tabletGame}', [TabletGameController::class, 'update']);
+        Route::delete('/tablet-games/{tabletGame}', [TabletGameController::class, 'destroy']);
         // Groepen Playscope-toestellen met automatische rotatie (bv. racers met TeknoParrot)
         Route::get('/device-groups', [DeviceGroupController::class, 'index']);
         Route::post('/device-groups', [DeviceGroupController::class, 'store']);
