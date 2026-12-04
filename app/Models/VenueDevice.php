@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * Onbemand toestel in een venue (kioskscherm, Playscope-PC).
+ * Onbemand toestel in een venue (kioskscherm, Playscope-PC, Playscope-tablet).
  *
  * Levenscyclus:
  *   1. Toestel vraagt een koppelcode aan (tenant_id = null, pairing_code + poll_secret)
@@ -21,7 +21,12 @@ class VenueDevice extends Model
     public const TYPES = [
         'kiosk'     => 'Kioskscherm',
         'playscope' => 'Playscope-PC',
+        // Android-tablet in kioskmodus (app PlayscopeTablet): toont één webpagina (start_url).
+        'tablet'    => 'Tablet',
     ];
+
+    /** Toestellen die je vanuit de backoffice kan bedienen (opdrachten). */
+    public const CONTROLLABLE_TYPES = ['playscope', 'tablet'];
 
     public const PAIRING_TTL_MINUTES = 15;
 
@@ -41,6 +46,7 @@ class VenueDevice extends Model
         'token_hash', 'token_issued_at', 'is_active',
         'last_seen_at', 'last_ip', 'hostname', 'platform', 'app_version',
         'state', 'state_updated_at', 'checks', 'idle_minutes', 'rotation_report', 'rotation_reported_at',
+        'start_url', 'telemetry',
     ];
 
     protected $hidden = ['token_hash', 'poll_secret_hash'];
@@ -60,6 +66,7 @@ class VenueDevice extends Model
             'device_group_id'    => 'integer',
             'rotation_report'    => 'array',
             'rotation_reported_at' => 'datetime',
+            'telemetry'          => 'array',
         ];
     }
 
@@ -104,6 +111,13 @@ class VenueDevice extends Model
      */
     public function deviceSettings(): array
     {
+        if ($this->type === 'tablet') {
+            return [
+                'start_url'     => $this->start_url,
+                'allowed_hosts' => self::tabletAllowedHosts($this->start_url),
+            ];
+        }
+
         return [
             'idle_minutes' => $this->device_group_id ? 0 : $this->idleMinutes(),
             'group_id'     => $this->device_group_id,
@@ -114,6 +128,25 @@ class VenueDevice extends Model
     public function games(): BelongsToMany
     {
         return $this->belongsToMany(Game::class, 'venue_device_games')->withPivot('installed_at');
+    }
+
+    /**
+     * Domeinen waar een tablet naartoe mag navigeren: PlayDrive zelf en de host van de start-URL.
+     * De app heeft daarnaast een eigen vaste lijst (Config.ALLOWED_HOSTS).
+     */
+    public static function tabletAllowedHosts(?string $startUrl = null): array
+    {
+        $hosts = [parse_url((string) config('app.url'), PHP_URL_HOST)];
+        if ($startUrl) {
+            $hosts[] = parse_url($startUrl, PHP_URL_HOST);
+        }
+
+        return array_values(array_unique(array_filter($hosts)));
+    }
+
+    public function isControllable(): bool
+    {
+        return in_array($this->type, self::CONTROLLABLE_TYPES, true);
     }
 
     public function isOnline(): bool
@@ -172,6 +205,9 @@ class VenueDevice extends Model
             'checks'       => $this->checks,
             'idle_minutes' => $this->idleMinutes(),
             'device_group_id' => $this->device_group_id,
+            'start_url'    => $this->start_url,
+            'telemetry'    => $this->telemetry,
+            'controllable' => $this->isControllable(),
             'claimed_at'   => $this->claimed_at?->toIso8601String(),
         ];
     }

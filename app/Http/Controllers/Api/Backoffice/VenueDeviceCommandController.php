@@ -12,7 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /**
- * Bediening op afstand van een Playscope-pc (zie App\Domain\Setups\DeviceCommands).
+ * Bediening op afstand van een Playscope-pc of -tablet (zie App\Domain\Setups\DeviceCommands).
  *
  *   GET  /api/backoffice/venue-devices/{id}/commands   laatste opdrachten met hun status
  *   POST /api/backoffice/venue-devices/{id}/commands   {command, payload?}
@@ -39,17 +39,22 @@ class VenueDeviceCommandController extends Controller
     public function store(Request $request, CurrentTenant $currentTenant, VenueDevice $venueDevice): JsonResponse
     {
         $this->authorizeTenant($currentTenant, $venueDevice);
-        abort_unless($venueDevice->type === 'playscope', 422, 'Enkel Playscope-pc\'s zijn op afstand te bedienen.');
+        abort_unless($venueDevice->isControllable(), 422, 'Dit toestel is niet op afstand te bedienen.');
         abort_unless($venueDevice->is_active, 422, 'Dit toestel is uitgeschakeld.');
 
         $data = $request->validate([
             // launch_game gebeurt via de frontdesk (Zaal), met de game uit de lijst van het toestel.
-            'command'         => ['required', 'string', Rule::in(array_keys(DeviceCommands::COMMANDS)), Rule::notIn(['launch_game'])],
+            'command'         => ['required', 'string', Rule::in(DeviceCommands::allowedFor($venueDevice->type)), Rule::notIn(['launch_game'])],
             'payload'         => ['nullable', 'array'],
             'payload.text'    => ['required_if:command,message', 'nullable', 'string', 'max:200'],
             'payload.seconds' => ['nullable', 'integer', 'min:5', 'max:600'],
+            // set_url: lege url = terug naar het wachtscherm van de tablet
+            'payload.url'     => ['nullable', 'string', 'max:1000', 'url', 'regex:/^https?:\/\//i'],
         ], [
+            'command.in'               => 'Deze opdracht kent dit toestel niet.',
             'payload.text.required_if' => 'Geef een bericht in.',
+            'payload.url.url'          => 'Geef een volledige http(s)-url in.',
+            'payload.url.regex'        => 'Geef een volledige http(s)-url in.',
         ]);
 
         $payload = null;
@@ -58,6 +63,13 @@ class VenueDeviceCommandController extends Controller
                 'text'    => trim($data['payload']['text']),
                 'seconds' => (int) ($data['payload']['seconds'] ?? 15),
             ];
+        }
+
+        if ($data['command'] === 'set_url') {
+            // Ook bewaren: na een herstart of als de tablet offline was, krijgt hij hem via de heartbeat.
+            $url = trim((string) ($data['payload']['url'] ?? '')) ?: null;
+            $venueDevice->forceFill(['start_url' => $url])->save();
+            $payload = ['url' => $url];
         }
 
         $command = VenueDeviceCommand::create([

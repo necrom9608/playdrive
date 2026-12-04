@@ -213,7 +213,7 @@
             <div v-if="!devices.length && !loading" class="rounded-3xl border border-dashed border-slate-800 px-6 py-12 text-center">
                 <ComputerDesktopIcon class="mx-auto h-10 w-10 text-slate-600" />
                 <p class="mt-3 text-slate-300">Nog geen toestellen gekoppeld.</p>
-                <p class="mt-1 text-sm text-slate-500">Open <span class="font-mono text-slate-300">/kiosk</span> of Playscope op het toestel en geef hier de code in die op het scherm verschijnt.</p>
+                <p class="mt-1 text-sm text-slate-500">Open <span class="font-mono text-slate-300">/kiosk</span>, Playscope of de Playscope-tablet op het toestel en geef hier de code in die op het scherm verschijnt (of scan de QR-code met de staff-app).</p>
             </div>
 
             <div v-else class="overflow-hidden rounded-3xl border border-slate-800 bg-slate-900/80">
@@ -239,6 +239,9 @@
                                         <div v-if="d.type === 'playscope' && playscopeVersion && d.app_version && d.app_version !== playscopeVersion" class="text-xs text-amber-300">
                                             Update naar v{{ playscopeVersion }} volgt vanzelf
                                         </div>
+                                        <div v-if="d.type === 'tablet' && Number.isInteger(d.telemetry?.battery)" class="text-xs" :class="d.telemetry.battery <= 20 && !d.telemetry.charging ? 'text-amber-300' : 'text-slate-500'">
+                                            Batterij {{ d.telemetry.battery }}%{{ d.telemetry.charging ? ' · laadt' : '' }}
+                                        </div>
                                         <div v-if="d.checks?.input_group === false" class="text-xs text-amber-300" title="Games sluiten niet af bij inactiviteit. Zie Bediening.">
                                             Groep "input" ontbreekt — zie Bediening
                                         </div>
@@ -249,6 +252,7 @@
                             <td class="hidden px-5 py-4 text-slate-300 md:table-cell">{{ d.setup_name || '—' }}</td>
                             <td class="hidden px-5 py-4 lg:table-cell">
                                 <span v-if="!d.is_active" class="text-slate-400">Uitgeschakeld</span>
+                                <span v-else-if="d.type === 'tablet'" class="block max-w-xs truncate font-mono text-xs text-slate-300" :title="d.state?.url">{{ d.state?.url || 'Wachtscherm' }}</span>
                                 <span v-else-if="d.state?.status === 'playing'" class="text-emerald-300">Speelt{{ d.state.game ? `: ${d.state.game}` : '' }}</span>
                                 <span v-else-if="d.state?.status === 'attract'" class="text-slate-300">Attract mode</span>
                                 <span v-else-if="d.state?.status" class="text-slate-300">{{ d.state.status }}</span>
@@ -257,7 +261,7 @@
                             <td class="hidden px-5 py-4 text-slate-400 lg:table-cell">{{ formatDate(d.last_seen_at) }}</td>
                             <td class="px-5 py-4 text-right">
                                 <div class="inline-flex flex-wrap justify-end gap-2">
-                                    <button v-if="d.type === 'playscope' && d.is_active" type="button" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 transition hover:bg-slate-800" @click="openControl(d)">
+                                    <button v-if="d.controllable && d.is_active" type="button" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 transition hover:bg-slate-800" @click="openControl(d)">
                                         <CommandLineIcon class="h-4 w-4" /> Bediening
                                     </button>
                                     <button type="button" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 transition hover:bg-slate-800" @click="openDeviceForm(d)">

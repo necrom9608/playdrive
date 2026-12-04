@@ -34,7 +34,7 @@ pub struct DesktopConfig {
     pub frontdesk_screen: u32,
 }
 
-fn default_environment() -> String { "test".into() }
+fn default_environment() -> String { "live".into() }
 fn default_device_name() -> String { "Frontdesk 1".into() }
 fn default_device_type() -> String { "pos".into() }
 fn default_display_screen() -> u32 { 1 }

@@ -18,6 +18,28 @@ sudo usermod -aG input $USER</pre>
             <p class="mt-2 text-amber-200/80">Of op de pc zelf: beheermenu (Ctrl+Alt+P of Select + Start 3 s, pincode) → <b>Groep input instellen</b>.</p>
         </div>
 
+        <!-- Tablet: welke pagina (rol) de tablet toont -->
+        <div v-if="isTablet" class="mb-5 space-y-2">
+            <span class="block text-sm font-medium text-slate-300">Pagina op de tablet</span>
+            <div class="flex flex-wrap gap-2">
+                <input
+                    v-model="url"
+                    type="url"
+                    maxlength="1000"
+                    placeholder="https://… (leeg = wachtscherm)"
+                    class="input min-w-0 flex-1 font-mono"
+                    @keydown.enter.prevent="sendUrl"
+                >
+                <button type="button" :disabled="sending" class="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:opacity-60" @click="sendUrl">
+                    Instellen
+                </button>
+            </div>
+            <p class="text-xs text-slate-500">
+                Nu: <span class="font-mono text-slate-400">{{ device?.state?.url || '—' }}</span>.
+                De tablet onthoudt de pagina, ook na een herstart. Enkel PlayDrive en de host van deze pagina zijn bereikbaar.
+            </p>
+        </div>
+
         <div class="grid gap-2 sm:grid-cols-2">
             <button
                 v-for="a in actions"
@@ -57,11 +79,11 @@ sudo usermod -aG input $USER</pre>
                     Tonen
                 </button>
             </div>
-            <p class="text-xs text-slate-500">Zichtbaar in Playscope. Tijdens een game ligt de game erboven.</p>
+            <p class="text-xs text-slate-500">{{ isTablet ? 'Bovenaan het scherm van de tablet, over de pagina heen.' : 'Zichtbaar in Playscope. Tijdens een game ligt de game erboven.' }}</p>
         </div>
 
         <!-- Inactiviteit: game afsluiten als niemand meer speelt -->
-        <div class="mt-5 space-y-2">
+        <div v-if="!isTablet" class="mt-5 space-y-2">
             <span class="block text-sm font-medium text-slate-300">Game afsluiten bij inactiviteit</span>
             <div class="flex flex-wrap items-center gap-2">
                 <select v-model.number="idleMinutes" :disabled="savingIdle" class="input w-44" @change="saveIdle">
@@ -82,7 +104,7 @@ sudo usermod -aG input $USER</pre>
                     <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full" :class="dotClass(c.status)" />
                     <div class="min-w-0 flex-1">
                         <div class="text-slate-200">
-                            {{ c.label }}<span v-if="c.payload?.text" class="text-slate-400"> · “{{ c.payload.text }}”</span>
+                            {{ c.label }}<span v-if="c.payload?.text" class="text-slate-400"> · “{{ c.payload.text }}”</span><span v-if="c.command === 'set_url'" class="font-mono text-slate-400"> · {{ c.payload?.url || 'wachtscherm' }}</span>
                         </div>
                         <div class="truncate text-xs text-slate-500">
                             {{ statusLabel(c.status) }} · {{ time(c.created_at) }}<span v-if="c.result"> · {{ c.result }}</span>
@@ -105,6 +127,7 @@ import {
     ArrowsPointingInIcon,
     ArrowsPointingOutIcon,
     CloudArrowDownIcon,
+    GlobeAltIcon,
     PowerIcon,
     StopCircleIcon,
 } from '@heroicons/vue/24/outline'
@@ -117,7 +140,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['close', 'updated'])
 
-const actions = [
+const playscopeActions = [
     { command: 'stop_game', label: 'Game stoppen', hint: 'Terug naar het menu', icon: markRaw(StopCircleIcon) },
     { command: 'restart_app', label: 'Playscope herstarten', hint: 'Als het menu hangt', icon: markRaw(ArrowPathIcon) },
     { command: 'update_now', label: 'Update nu installeren', hint: 'Als er een update klaarstaat', icon: markRaw(CloudArrowDownIcon) },
@@ -126,6 +149,22 @@ const actions = [
     { command: 'reboot', label: 'Pc herstarten', hint: 'Een lopende game stopt', icon: markRaw(ArrowPathIcon), danger: true, confirm: 'herstarten' },
     { command: 'shutdown', label: 'Pc uitzetten', hint: 'Enkel weer aan ter plaatse', icon: markRaw(PowerIcon), danger: true, confirm: 'uitzetten' },
 ]
+
+const tabletActions = [
+    { command: 'reload', label: 'Pagina herladen', hint: 'Als de pagina hangt', icon: markRaw(GlobeAltIcon) },
+    { command: 'restart_app', label: 'App herstarten', hint: 'Pagina volledig opnieuw opbouwen', icon: markRaw(ArrowPathIcon) },
+    { command: 'kiosk_off', label: 'Kiosk uit', hint: 'Tot "kiosk aan" of een herstart', icon: markRaw(ArrowsPointingInIcon) },
+    { command: 'kiosk_on', label: 'Kiosk aan', hint: 'Vergrendeld, niet te verlaten', icon: markRaw(ArrowsPointingOutIcon) },
+    { command: 'reboot', label: 'Tablet herstarten', hint: 'Start daarna vanzelf in de app', icon: markRaw(ArrowPathIcon), danger: true, confirm: 'herstarten' },
+]
+
+const isTablet = computed(() => (device.value ?? props.device)?.type === 'tablet')
+const actions = computed(() => (isTablet.value ? tabletActions : playscopeActions))
+const url = ref('')
+
+async function sendUrl() {
+    await send({ command: 'set_url' }, { url: url.value.trim() || null })
+}
 
 const commands = ref([])
 const device = ref(null)
@@ -169,8 +208,11 @@ async function saveIdle() {
 const statusLine = computed(() => {
     const d = device.value
     if (!d) return ''
-    const state = d.state?.status === 'playing' ? `speelt${d.state.game ? `: ${d.state.game}` : ''}` : d.state?.status || ''
-    return [d.online ? 'Online' : 'Offline', state, d.app_version && `v${d.app_version}`].filter(Boolean).join(' · ')
+    const state = d.type === 'tablet'
+        ? ''
+        : d.state?.status === 'playing' ? `speelt${d.state.game ? `: ${d.state.game}` : ''}` : d.state?.status || ''
+    const battery = Number.isInteger(d.telemetry?.battery) ? `batterij ${d.telemetry.battery}%${d.telemetry.charging ? ' (laadt)' : ''}` : ''
+    return [d.online ? 'Online' : 'Offline', state, battery, d.app_version && `v${d.app_version}`].filter(Boolean).join(' · ')
 })
 
 async function load() {
@@ -227,6 +269,7 @@ watch(() => props.open, (open) => {
     if (!open) return
     device.value = props.device
     idleMinutes.value = props.device?.idle_minutes ?? 10
+    url.value = props.device?.start_url ?? ''
     idleSaved.value = false
     commands.value = []
     error.value = ''

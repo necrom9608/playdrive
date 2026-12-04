@@ -23,6 +23,8 @@ use Illuminate\Http\Request;
  * verschilt van de versie op de pc (zie App\Domain\Setups\PlayscopeRelease), anders null.
  * En `settings`: instellingen van dit toestel ({ idle_minutes }: game afsluiten na zoveel
  * minuten zonder input, 0 = uit; group_id: in een rotatiegroep → POST /rotation).
+ * Voor een tablet zijn de settings { start_url, allowed_hosts } (zie VenueDevice::deviceSettings).
+ * Een tablet stuurt ook state.url (de getoonde pagina) en telemetry { battery, charging, wifi_rssi }.
  */
 class DeviceController extends Controller
 {
@@ -48,6 +50,12 @@ class DeviceController extends Controller
             'state.status' => ['nullable', 'string', 'in:idle,playing,attract,admin'],
             'state.game'   => ['nullable', 'string', 'max:255'],
             'state.since'  => ['nullable', 'date'],
+            'state.url'    => ['nullable', 'string', 'max:1000'],
+            // Tablet: batterij en wifi.
+            'telemetry'           => ['nullable', 'array'],
+            'telemetry.battery'   => ['nullable', 'integer', 'min:0', 'max:100'],
+            'telemetry.charging'  => ['nullable', 'boolean'],
+            'telemetry.wifi_rssi' => ['nullable', 'integer', 'min:-127', 'max:0'],
             // Controles van Playscope (zie migratie 2026_11_06_100000): enkel gekende sleutels.
             'checks'             => ['nullable', 'array'],
             'checks.input_group' => ['nullable', 'boolean'],
@@ -60,12 +68,16 @@ class DeviceController extends Controller
         ], fn ($v) => $v !== null);
 
         if (array_key_exists('state', $data)) {
-            $fill['state'] = $data['state'] ? array_intersect_key($data['state'], array_flip(['status', 'game', 'since'])) : null;
+            $fill['state'] = $data['state'] ? array_intersect_key($data['state'], array_flip(['status', 'game', 'since', 'url'])) : null;
             $fill['state_updated_at'] = now();
         }
 
         if (array_key_exists('checks', $data)) {
             $fill['checks'] = $data['checks'] ? array_intersect_key($data['checks'], array_flip(['input_group'])) : null;
+        }
+
+        if (array_key_exists('telemetry', $data)) {
+            $fill['telemetry'] = $data['telemetry'] ? array_intersect_key($data['telemetry'], array_flip(['battery', 'charging', 'wifi_rssi'])) : null;
         }
 
         if ($fill) {

@@ -6,7 +6,7 @@ use App\Models\VenueDevice;
 use App\Models\VenueDeviceCommand;
 
 /**
- * Bediening op afstand van een Playscope-pc vanuit de backoffice.
+ * Bediening op afstand van een Playscope-pc of -tablet vanuit de backoffice.
  *
  *   backoffice  POST /api/backoffice/venue-devices/{id}/commands  → wachtrij (status pending)
  *   toestel     GET  /api/device/v1/commands   (elke 5 s)          → sent
@@ -30,7 +30,22 @@ final class DeviceCommands
         'shutdown'    => 'Pc uitzetten',
         // payload: { game_id, source, id (externe id), name } — vanuit de frontdesk (Zaal)
         'launch_game' => 'Game starten',
+        // Tablet. payload set_url: { url } (ook bewaard als start_url van het toestel)
+        'set_url'     => 'Pagina instellen',
+        'reload'      => 'Pagina herladen',
     ];
+
+    /** Welke opdrachten elk type toestel begrijpt. */
+    public const BY_TYPE = [
+        'playscope' => ['stop_game', 'restart_app', 'update_now', 'message', 'kiosk_off', 'kiosk_on', 'reboot', 'shutdown', 'launch_game'],
+        'tablet'    => ['set_url', 'reload', 'message', 'restart_app', 'kiosk_off', 'kiosk_on', 'reboot'],
+    ];
+
+    /** @return string[] */
+    public static function allowedFor(?string $type): array
+    {
+        return self::BY_TYPE[$type] ?? [];
+    }
 
     public static function label(string $command): string
     {

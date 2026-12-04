@@ -34,7 +34,7 @@ type LegacyDesktopConfig = {
 
 export function createDefaultConfig(): DesktopConfig {
   return {
-    environment: 'test',
+    environment: 'live',
     deviceName: 'Frontdesk 1',
     deviceType: 'pos',
     fullscreen: false,
