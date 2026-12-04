@@ -239,6 +239,9 @@
                                         <div v-if="d.type === 'playscope' && playscopeVersion && d.app_version && d.app_version !== playscopeVersion" class="text-xs text-amber-300">
                                             Update naar v{{ playscopeVersion }} volgt vanzelf
                                         </div>
+                                        <div v-if="d.type === 'tablet' && tabletVersion && d.app_version && d.app_version !== tabletVersion" class="text-xs text-amber-300">
+                                            Update naar v{{ tabletVersion }} volgt vanzelf
+                                        </div>
                                         <div v-if="d.type === 'tablet' && Number.isInteger(d.telemetry?.battery)" class="text-xs" :class="d.telemetry.battery <= 20 && !d.telemetry.charging ? 'text-amber-300' : 'text-slate-500'">
                                             Batterij {{ d.telemetry.battery }}%{{ d.telemetry.charging ? ' · laadt' : '' }}
                                         </div>
@@ -391,6 +394,7 @@ const deviceForm = reactive({ open: false, device: null, error: '' })
 const qr = reactive({ open: false, setup: null })
 const control = reactive({ open: false, device: null })
 const playscopeVersion = ref(null)
+const tabletVersion = ref(null)
 const groupsPanel = ref(null)
 const groupCount = ref(null)
 const powerPanel = ref(null)
@@ -475,6 +479,7 @@ async function loadAll({ silent = false } = {}) {
         statuses.value = setupData.statuses ?? []
         devices.value = deviceData.devices ?? []
         playscopeVersion.value = deviceData.playscope_version ?? null
+        tabletVersion.value = deviceData.tablet_version ?? null
         adminPin.isSet = Boolean(deviceData.admin_pin?.is_set)
         adminPin.updatedAt = deviceData.admin_pin?.updated_at ?? null
         if (qr.setup) {

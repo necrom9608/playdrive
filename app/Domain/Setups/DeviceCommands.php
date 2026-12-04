@@ -38,7 +38,7 @@ final class DeviceCommands
     /** Welke opdrachten elk type toestel begrijpt. */
     public const BY_TYPE = [
         'playscope' => ['stop_game', 'restart_app', 'update_now', 'message', 'kiosk_off', 'kiosk_on', 'reboot', 'shutdown', 'launch_game'],
-        'tablet'    => ['set_url', 'reload', 'message', 'restart_app', 'kiosk_off', 'kiosk_on', 'reboot'],
+        'tablet'    => ['set_url', 'reload', 'message', 'restart_app', 'update_now', 'kiosk_off', 'kiosk_on', 'reboot'],
     ];
 
     /** @return string[] */

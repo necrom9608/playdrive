@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Device;
 
 use App\Domain\Setups\PlayscopeRelease;
 use App\Domain\Setups\SetupTypes;
+use App\Domain\Setups\TabletRelease;
 use App\Http\Controllers\Controller;
 use App\Models\Setup;
 use App\Models\VenueDevice;
@@ -23,6 +24,7 @@ use Illuminate\Http\Request;
  * verschilt van de versie op de pc (zie App\Domain\Setups\PlayscopeRelease), anders null.
  * En `settings`: instellingen van dit toestel ({ idle_minutes }: game afsluiten na zoveel
  * minuten zonder input, 0 = uit; group_id: in een rotatiegroep → POST /rotation).
+ * Een tablet krijgt als `update` de actieve tablet-release (App\Domain\Setups\TabletRelease).
  * Voor een tablet zijn de settings { start_url, allowed_hosts } (zie VenueDevice::deviceSettings).
  * Een tablet stuurt ook state.url (de getoonde pagina) en telemetry { battery, charging, wifi_rssi }.
  */
@@ -91,7 +93,11 @@ class DeviceController extends Controller
             'server_time' => now()->toIso8601String(),
             'setup'       => $device->setup ? $this->setupPayload($device->setup) : null,
             'admin_pin'   => $currentTenant->tenant?->device_admin_pin,
-            'update'      => $device->type === 'playscope' ? PlayscopeRelease::updateFor($device->app_version, $device->platform) : null,
+            'update'      => match ($device->type) {
+                'playscope' => PlayscopeRelease::updateFor($device->app_version, $device->platform),
+                'tablet'    => TabletRelease::updateFor($device->app_version),
+                default     => null,
+            },
             'settings'    => $device->deviceSettings(),
         ]);
     }

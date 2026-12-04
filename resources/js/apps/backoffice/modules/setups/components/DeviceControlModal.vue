@@ -153,6 +153,7 @@ const playscopeActions = [
 const tabletActions = [
     { command: 'reload', label: 'Pagina herladen', hint: 'Als de pagina hangt', icon: markRaw(GlobeAltIcon) },
     { command: 'restart_app', label: 'App herstarten', hint: 'Pagina volledig opnieuw opbouwen', icon: markRaw(ArrowPathIcon) },
+    { command: 'update_now', label: 'Update nu installeren', hint: 'Anders op het wachtscherm', icon: markRaw(CloudArrowDownIcon) },
     { command: 'kiosk_off', label: 'Kiosk uit', hint: 'Tot "kiosk aan" of een herstart', icon: markRaw(ArrowsPointingInIcon) },
     { command: 'kiosk_on', label: 'Kiosk aan', hint: 'Vergrendeld, niet te verlaten', icon: markRaw(ArrowsPointingOutIcon) },
     { command: 'reboot', label: 'Tablet herstarten', hint: 'Start daarna vanzelf in de app', icon: markRaw(ArrowPathIcon), danger: true, confirm: 'herstarten' },

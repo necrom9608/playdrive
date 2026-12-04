@@ -6,6 +6,7 @@ use App\Domain\Games\GameCatalog;
 use App\Domain\Setups\DeviceAdminPin;
 use App\Domain\Setups\DevicePairing;
 use App\Domain\Setups\PlayscopeRelease;
+use App\Domain\Setups\TabletRelease;
 use App\Http\Controllers\Controller;
 use App\Models\Setup;
 use App\Models\VenueDevice;
@@ -48,6 +49,8 @@ class VenueDeviceController extends Controller
             ],
             // Actieve Playscope-release: pc's met een andere versie werken zichzelf bij.
             'playscope_version' => PlayscopeRelease::current()['version'] ?? null,
+            // Actieve release van de tablet-app: tablets met een andere versie werken zichzelf bij.
+            'tablet_version'    => TabletRelease::current()['version'] ?? null,
         ]);
     }
 

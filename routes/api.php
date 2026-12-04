@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\Public\BookingFormSetupController;
 use App\Http\Controllers\Api\Public\JoinController;
 use App\Http\Controllers\Api\Public\PlayscopeReleaseController;
 use App\Http\Controllers\Api\Public\PublicReservationController;
+use App\Http\Controllers\Api\Public\TabletReleaseController;
 use App\Http\Controllers\Api\PublicApi\PublicSubmissionController;
 use App\Http\Controllers\Api\ResendWebhookController;
 use App\Http\Controllers\Website\SetupLandingController;
@@ -76,6 +77,14 @@ Route::prefix('playscope')->middleware('throttle:120,1')->group(function () {
     Route::get('/install.ps1', [PlayscopeReleaseController::class, 'installWindows']);
     Route::get('/download/{version}/{platform}', [PlayscopeReleaseController::class, 'download'])
         ->where(['version' => '[0-9]+\.[0-9]+\.[0-9]+', 'platform' => 'linux|windows']);
+});
+
+// Playscope-tablet-app (Android) installeren en bijwerken (publiek, releases gebouwd via Playmix Ops)
+//   eerste installatie: scripts/provision.ps1 in de repo playscope-tablet haalt latest.apk
+Route::prefix('playscope-tablet')->middleware('throttle:120,1')->group(function () {
+    Route::get('/latest.json', [TabletReleaseController::class, 'latest']);
+    Route::get('/latest.apk', [TabletReleaseController::class, 'latestApk']);
+    Route::get('/download/{version}', [TabletReleaseController::class, 'download'])->where('version', '[0-9]+\.[0-9]+\.[0-9]+');
 });
 
 // Onbemande toestellen (kiosk, Playscope)
