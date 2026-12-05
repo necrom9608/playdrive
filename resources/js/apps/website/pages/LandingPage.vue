@@ -137,7 +137,10 @@
                         </p>
                         <div class="flex flex-wrap gap-2.5 mt-1">
                             <RouterLink :to="`/join/${GAME_INN_SLUG}`" class="website-btn-primary landing-btn">Word lid</RouterLink>
-                            <a :href="`/venues/${GAME_INN_SLUG}`" class="website-btn-ghost">Bekijk Game-INN</a>
+                            <a href="https://game-inn.be" target="_blank" rel="noopener" class="website-btn-ghost">
+                                Bekijk Game-INN
+                                <ArrowTopRightOnSquareIcon class="w-4 h-4 opacity-75" />
+                            </a>
                         </div>
                     </div>
                     <ul class="flex-[1_1_280px] min-w-0 grid grid-cols-2 gap-2.5">
@@ -206,9 +209,10 @@ import {
     PuzzlePieceIcon,
     ComputerDesktopIcon,
     TicketIcon,
+    ArrowTopRightOnSquareIcon,
 } from '@heroicons/vue/24/outline'
 
-// Slug van Game-INN (zelfde als in /join/{slug} en /venues/{slug})
+// Slug van Game-INN (zelfde als in /join/{slug})
 const GAME_INN_SLUG = 'game-inn'
 
 const year = new Date().getFullYear()
