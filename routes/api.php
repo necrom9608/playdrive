@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\Device\DeviceRotationController;
 use App\Http\Controllers\Api\Device\DeviceSessionController;
 use App\Http\Controllers\Api\Public\AccountRegistrationController;
 use App\Http\Controllers\Api\Public\BookingFormSetupController;
+use App\Http\Controllers\Api\Public\GameLinkController;
 use App\Http\Controllers\Api\Public\JoinController;
 use App\Http\Controllers\Api\Public\PlayscopeReleaseController;
 use App\Http\Controllers\Api\Public\PublicReservationController;
@@ -114,4 +115,12 @@ Route::prefix('device/v1')->group(function () {
         // Kioskscherm boven een groep: huidig spel, stoelen, programma
         Route::get('/group-display', [DeviceRotationController::class, 'display']);
     });
+});
+
+// Spellen van spelers (ORBLES, ...): een pc inloggen met een code op het scherm — zie GameLinkController
+Route::prefix('games')->group(function () {
+    Route::post('/link/poll', [GameLinkController::class, 'poll'])->middleware('throttle:game-link-poll');
+    Route::post('/{game}/link', [GameLinkController::class, 'start'])->middleware('throttle:game-link-start');
+    Route::get('/{game}/me', [GameLinkController::class, 'me'])->middleware('throttle:game-me');
+    Route::post('/{game}/logout', [GameLinkController::class, 'logout'])->middleware('throttle:game-me');
 });

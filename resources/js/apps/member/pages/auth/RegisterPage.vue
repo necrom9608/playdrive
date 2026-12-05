@@ -65,7 +65,7 @@ async function submit() {
     try {
         await auth.register(form)
         await venue.loadVenues()
-        router.replace('/mijn')
+        router.replace(auth.takeRedirect())
     } catch (e) {
         if (e?.data?.errors) {
             errors.value = Object.values(e.data.errors).flat()

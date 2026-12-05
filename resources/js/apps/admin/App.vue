@@ -24,6 +24,7 @@ const auth = useAdminAuthStore()
 const navigation = [
     { label: 'Tenants', to: '/tenants', group: 'Beheer' },
     { label: 'Medewerkers', to: '/staff', group: 'Beheer' },
+    { label: 'Spellen', to: '/games', group: 'Beheer' },
     { label: 'E-mailtemplates', to: '/email-templates', group: 'Instellingen' },
     { label: "Regio's & vakanties", to: '/regions', group: 'Instellingen' },
 ]

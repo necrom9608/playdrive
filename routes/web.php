@@ -43,6 +43,11 @@ Route::get('/s/{code}', [\App\Http\Controllers\Website\SetupLandingController::c
     ->middleware('throttle:60,1')
     ->name('setup.show');
 
+// QR-code van een spel (ORBLES, ...) dat een pc wil koppelen → bevestigen in de member app — vóór de website catch-all
+Route::get('/koppel/{code?}', function (?string $code = null) {
+    return redirect('/member#/koppel' . ($code ? '/' . strtoupper($code) : ''));
+})->where('code', '[A-Za-z0-9\-]{4,12}')->middleware('throttle:60,1');
+
 // Aankoopborderel: de verkoper (particulier) vult in en ondertekent — vóór de website catch-all
 $purchaseToken = '[A-Za-z0-9]{32,64}';
 Route::get('/borderel/{token}', [\App\Http\Controllers\Website\PurchaseSignController::class, 'show'])

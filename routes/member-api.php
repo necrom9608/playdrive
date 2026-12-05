@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\Member\MemberArcadeController;
 use App\Http\Controllers\Api\Member\MemberAuthController;
+use App\Http\Controllers\Api\Member\MemberGameController;
 use App\Http\Controllers\Api\Member\MemberProfileController;
 use App\Http\Controllers\Api\Member\MemberReservationController;
 use App\Http\Controllers\Api\Member\MemberVenueController;
@@ -43,5 +44,13 @@ Route::prefix('member-api/v1')->group(function () {
         Route::post('/arcade/link',                   [MemberArcadeController::class, 'link'])->middleware('throttle:5,1');
         Route::delete('/arcade/players/{id}',         [MemberArcadeController::class, 'unlink'])->whereNumber('id');
         Route::post('/arcade/dethrones/seen',         [MemberArcadeController::class, 'dethronesSeen']);
+
+        // Spellen (ORBLES, ...): pc koppelen met de code van het scherm, je pc's, vouchers
+        Route::get('/games',                          [MemberGameController::class, 'index']);
+        Route::get('/games/link/{code}',              [MemberGameController::class, 'showLink']);
+        Route::post('/games/link/{code}/confirm',     [MemberGameController::class, 'confirm'])->middleware('throttle:game-member');
+        Route::post('/games/link/{code}/cancel',      [MemberGameController::class, 'cancel']);
+        Route::delete('/games/installs/{id}',         [MemberGameController::class, 'unlinkInstall'])->whereNumber('id');
+        Route::post('/games/vouchers/redeem',         [MemberGameController::class, 'redeem'])->middleware('throttle:game-voucher');
     });
 });

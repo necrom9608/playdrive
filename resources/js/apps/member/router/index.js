@@ -86,6 +86,20 @@ const routes = [
         meta: { layout: 'app', requiresAuth: true },
     },
     {
+        path: '/profiel/spellen',
+        name: 'spellen',
+        component: () => import('../pages/profiel/SpellenPage.vue'),
+        meta: { layout: 'app', requiresAuth: true },
+    },
+
+    // Pc koppelen aan een spel (ORBLES, ...): QR-code op het scherm → <APP_URL>/koppel/<code> → hier
+    {
+        path: '/koppel/:code?',
+        name: 'koppel',
+        component: () => import('../pages/koppel/KoppelPage.vue'),
+        meta: { layout: 'app', requiresAuth: true },
+    },
+    {
         path: '/profiel/notificaties',
         name: 'notificaties',
         component: () => import('../pages/profiel/NotificatiesPage.vue'),
@@ -112,6 +126,8 @@ router.beforeEach(async (to) => {
     }
 
     if (to.meta.requiresAuth && !auth.isAuthenticated) {
+        // Na inloggen of registreren terug naar waar je naartoe wou (bv. een koppelcode)
+        if (to.name !== 'mijn') auth.rememberRedirect(to.fullPath)
         return { name: 'login' }
     }
 

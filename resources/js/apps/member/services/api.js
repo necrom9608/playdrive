@@ -93,3 +93,13 @@ export const arcadeApi = {
     unlink:  (venue, id)              => api.delete(`/arcade/players/${id}` + qs({ venue })),
     seen:    (venue)                  => api.post('/arcade/dethrones/seen', { venue }),
 }
+
+// Spellen (ORBLES, ...): pc koppelen met de code van het scherm, je pc's, vouchers
+export const gamesApi = {
+    list:          ()     => api.get('/games'),
+    link:          (code) => api.get(`/games/link/${encodeURIComponent(code)}`),
+    confirm:       (code) => api.post(`/games/link/${encodeURIComponent(code)}/confirm`),
+    cancel:        (code) => api.post(`/games/link/${encodeURIComponent(code)}/cancel`),
+    unlink:        (id)   => api.delete(`/games/installs/${id}`),
+    redeemVoucher: (code) => api.post('/games/vouchers/redeem', { code }),
+}

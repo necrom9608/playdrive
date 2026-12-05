@@ -20,6 +20,20 @@ class AppServiceProvider extends ServiceProvider
         Schema::defaultStringLength(191);
 
         $this->configurePurchaseSignLimits();
+        $this->configurePlayerGameLimits();
+    }
+
+    /**
+     * Spellen (ORBLES, ...) koppelen: eigen tellers per IP, want in een zaal zitten veel pc's
+     * achter hetzelfde adres en het spel vraagt elke paar seconden of de code al bevestigd is.
+     */
+    private function configurePlayerGameLimits(): void
+    {
+        RateLimiter::for('game-link-start', fn (Request $request) => Limit::perMinute(20)->by('game-start|' . $request->ip()));
+        RateLimiter::for('game-link-poll', fn (Request $request) => Limit::perMinute(240)->by('game-poll|' . $request->ip()));
+        RateLimiter::for('game-me', fn (Request $request) => Limit::perMinute(240)->by('game-me|' . $request->ip()));
+        RateLimiter::for('game-member', fn (Request $request) => Limit::perMinute(20)->by('game-member|' . ($request->user()?->id ?? $request->ip())));
+        RateLimiter::for('game-voucher', fn (Request $request) => Limit::perMinute(5)->by('game-voucher|' . ($request->user()?->id ?? $request->ip())));
     }
 
     /**

@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\Admin\TenantController;
 use App\Http\Controllers\Api\Admin\StaffController;
 use App\Http\Controllers\Api\Admin\EmailTemplateController;
 use App\Http\Controllers\Api\Admin\RegionController;
+use App\Http\Controllers\Api\Admin\PlayerGameController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -67,6 +68,15 @@ Route::prefix('admin')
                 Route::put('/regions/{region}/seasons/{season}', [RegionController::class, 'updateSeason']);
                 Route::delete('/regions/{region}/seasons/{season}', [RegionController::class, 'destroySeason']);
                 Route::post('/regions/{region}/seasons/copy', [RegionController::class, 'copySeasons']);
+
+                // Spellen van spelers (ORBLES, ...): bezit en vouchers
+                Route::get('/player-games', [PlayerGameController::class, 'index']);
+                Route::post('/player-games/vouchers/{voucher}/revoke', [PlayerGameController::class, 'revokeVoucher'])->whereNumber('voucher');
+                Route::get('/player-games/{game}/owners', [PlayerGameController::class, 'owners']);
+                Route::post('/player-games/{game}/owners', [PlayerGameController::class, 'grant']);
+                Route::delete('/player-games/{game}/owners/{account}', [PlayerGameController::class, 'revoke'])->whereNumber('account');
+                Route::get('/player-games/{game}/vouchers', [PlayerGameController::class, 'vouchers']);
+                Route::post('/player-games/{game}/vouchers', [PlayerGameController::class, 'createVouchers']);
             });
 
         // ------------------------------------------------------------------

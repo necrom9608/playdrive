@@ -66,7 +66,7 @@ async function submit() {
     try {
         await auth.login(email.value, password.value)
         await venue.loadVenues()
-        router.replace('/mijn')
+        router.replace(auth.takeRedirect())
     } catch (e) {
         error.value = e?.data?.errors?.email?.[0] ?? e?.message ?? 'Inloggen mislukt.'
     } finally {

@@ -52,11 +52,25 @@ export const useAuthStore = defineStore('auth', () => {
         return await api.post('/auth/reset-password', payload)
     }
 
+    // Waar je naartoe wou vóór je moest inloggen (sessionStorage: enkel dit tabblad)
+    function rememberRedirect(path) {
+        try { sessionStorage.setItem('member_after_login', path) } catch { /* privémodus */ }
+    }
+
+    function takeRedirect(fallback = '/mijn') {
+        try {
+            const path = sessionStorage.getItem('member_after_login')
+            sessionStorage.removeItem('member_after_login')
+            if (path && path.startsWith('/')) return path
+        } catch { /* privémodus */ }
+        return fallback
+    }
+
     async function updateProfile(payload) {
         const { data } = await api.put('/profile', payload)
         account.value = data
         return data
     }
 
-    return { account, initialized, isAuthenticated, initialize, login, register, logout, forgotPassword, resetPassword, updateProfile }
+    return { account, initialized, isAuthenticated, initialize, login, register, logout, forgotPassword, resetPassword, updateProfile, rememberRedirect, takeRedirect }
 })

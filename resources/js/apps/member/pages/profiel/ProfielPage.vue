@@ -24,6 +24,7 @@
 
         <!-- Instellingen -->
         <div class="glass-card rounded-3xl p-5 space-y-1">
+            <SettingsRow :icon="PuzzlePieceIcon" label="Spellen" @click="router.push('/profiel/spellen')" />
             <SettingsRow :icon="BellIcon" label="Notificaties" @click="router.push('/profiel/notificaties')" />
             <SettingsRow :icon="FingerPrintIcon" label="Biometrisch inloggen" />
         </div>
@@ -44,6 +45,7 @@
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import {
+    PuzzlePieceIcon,
     BellIcon,
     FingerPrintIcon,
     ArrowRightOnRectangleIcon,
