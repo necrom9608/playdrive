@@ -184,6 +184,60 @@
 .animate-fade-up { animation: fade-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
 
 /* =====================================================
+   Landingspagina consumenten (playdrive.be)
+   ===================================================== */
+
+.landing-title {
+    font-family: 'MicroSquare', 'Instrument Sans', sans-serif;
+    font-weight: normal;
+    letter-spacing: 0.01em;
+}
+
+/* Knoppen op de landingspagina: niet over de volle breedte */
+.website-btn-primary.landing-btn {
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    text-decoration: none;
+    min-height: 48px;
+}
+
+.landing-eyebrow {
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-soft);
+}
+
+.landing-pill {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.75rem;
+    padding: 0.25rem 0.625rem;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.70);
+    border: 1px solid rgba(75, 98, 148, 0.32);
+    color: #cbd5e1;
+}
+
+.landing-tile {
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid rgba(75, 98, 148, 0.22);
+}
+
+.landing-game-head {
+    background:
+        radial-gradient(circle at 25% 20%, rgba(59, 130, 246, 0.22), transparent 55%),
+        radial-gradient(circle at 80% 90%, rgba(168, 85, 247, 0.20), transparent 50%),
+        rgba(8, 18, 43, 0.9);
+    border-bottom: 1px solid rgba(75, 98, 148, 0.28);
+}
+
+html { scroll-behavior: smooth; }
+
+/* =====================================================
    Embed modus — formulier geïntegreerd in externe website
    ===================================================== */
 

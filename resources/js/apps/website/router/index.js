@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import LandingPage from '../pages/LandingPage.vue'
+import RegisterPage from '../pages/RegisterPage.vue'
 import BookingFormPage from '../pages/BookingFormPage.vue'
 import ReservationDetailPage from '../pages/ReservationDetailPage.vue'
 import JoinPage from '../pages/JoinPage.vue'
@@ -9,6 +10,12 @@ const routes = [
         path: '/',
         name: 'landing',
         component: LandingPage,
+    },
+    {
+        // Playdrive-account aanmaken (vroeger de landingspagina zelf)
+        path: '/registreren',
+        name: 'register',
+        component: RegisterPage,
     },
     {
         path: '/reserveren/:tenant',

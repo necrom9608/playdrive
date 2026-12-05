@@ -1,211 +1,259 @@
 <template>
-    <div class="website-bg min-h-screen relative overflow-hidden">
+    <div class="website-bg min-h-screen relative overflow-hidden" style="color: var(--text-main);">
         <!-- Glow orbs — identiek aan splashscreen -->
         <div class="glow-orb-blue absolute w-96 h-96 -left-20 -top-16" />
-        <div class="glow-orb-purple absolute w-80 h-80 -right-16 -bottom-10" />
+        <div class="glow-orb-purple absolute w-80 h-80 -right-16 top-[38rem]" />
 
-        <div class="relative min-h-screen flex flex-col items-center justify-center px-5 py-12">
+        <div class="relative">
 
-        <div class="website-card website-card-shine relative w-full max-w-md rounded-3xl overflow-hidden px-10 py-11 text-center animate-fade-up">
+            <!-- Navigatie -->
+            <header class="max-w-6xl mx-auto px-5 sm:px-8 py-6 flex flex-wrap items-center justify-between gap-4">
+                <RouterLink to="/" aria-label="Playdrive home">
+                    <img
+                        :src="'/images/logos/logo_header.png'"
+                        alt="Playdrive"
+                        class="h-9 w-auto"
+                        style="filter: brightness(1.1) drop-shadow(0 0 18px rgba(59,130,246,0.25))"
+                    />
+                </RouterLink>
+                <nav aria-label="Hoofdmenu" class="hidden md:flex items-center gap-7 text-[15px]">
+                    <a href="#games" class="text-slate-300 hover:text-white transition-colors">Games</a>
+                    <a href="#speelzaken" class="text-slate-300 hover:text-white transition-colors">Speelzaken</a>
+                    <a href="#koppelen" class="text-slate-300 hover:text-white transition-colors">Code koppelen</a>
+                </nav>
+                <div class="flex flex-wrap items-center gap-3">
+                    <a href="/member" class="website-btn-ghost">Inloggen</a>
+                    <RouterLink to="/registreren" class="website-btn-primary landing-btn">Account maken</RouterLink>
+                </div>
+            </header>
 
-            <!-- Logo — :src met string zodat Vite dit niet probeert te bundelen -->
-            <div class="mb-2">
-                <img
-                    :src="'/images/logos/logo_header.png'"
-                    alt="Playdrive"
-                    class="h-11 w-auto mx-auto"
-                    style="filter: brightness(1.1) drop-shadow(0 0 18px rgba(59,130,246,0.25))"
-                />
-            </div>
-            <p class="text-xs tracking-widest uppercase mb-8" style="color: var(--text-soft); opacity: 0.75; letter-spacing: 0.06em;">
-                Jouw leisure paspoort
-            </p>
-
-            <div class="h-px mb-7" style="background: linear-gradient(90deg, transparent, rgba(75,98,148,0.4), transparent)" />
-
-            <!-- Formulier -->
-            <form v-if="!success" class="text-left space-y-2.5" @submit.prevent="submit">
-
-                <div class="grid grid-cols-2 gap-2.5">
-                    <div>
-                        <label class="block text-xs uppercase tracking-wider mb-1.5" style="color: var(--text-soft); opacity: 0.8;">Voornaam</label>
-                        <input
-                            v-model="form.first_name"
-                            type="text"
-                            class="website-input"
-                            placeholder="Jan"
-                            required
-                            autocomplete="given-name"
-                        />
+            <!-- Hero -->
+            <section class="max-w-6xl mx-auto px-5 sm:px-8 pt-10 pb-20 flex flex-wrap items-center gap-14">
+                <div class="flex-[1_1_480px] min-w-0 animate-fade-up">
+                    <p class="landing-eyebrow mb-5">Jouw leisure paspoort</p>
+                    <h1 class="landing-title text-4xl sm:text-5xl lg:text-[56px] leading-[1.08]">
+                        Eén account voor al je games, scores en speelzaken.
+                    </h1>
+                    <p class="mt-6 text-lg sm:text-[19px] leading-relaxed max-w-xl" style="color: var(--text-soft);">
+                        Speel thuis, in de arcade of op een event. Je games, je scores en je lidkaarten zitten allemaal in je Playdrive-account.
+                    </p>
+                    <div class="flex flex-wrap gap-3 mt-9">
+                        <RouterLink to="/registreren" class="website-btn-primary landing-btn !px-7 !text-base">Maak gratis account</RouterLink>
+                        <a href="/member" class="website-btn-ghost !px-6">Ik heb al een account</a>
                     </div>
-                    <div>
-                        <label class="block text-xs uppercase tracking-wider mb-1.5" style="color: var(--text-soft); opacity: 0.8;">Familienaam</label>
-                        <input
-                            v-model="form.last_name"
-                            type="text"
-                            class="website-input"
-                            placeholder="Declercq"
-                            required
-                            autocomplete="family-name"
-                        />
+                    <p class="mt-7 text-sm flex items-center gap-2" style="color: var(--text-soft);">
+                        <QrCodeIcon class="w-[18px] h-[18px] text-blue-400 shrink-0" />
+                        <span>Toont een game of arcadekast een code? <a href="#koppelen" class="text-blue-400 hover:text-blue-300">Koppel ze hier</a></span>
+                    </p>
+                </div>
+
+                <!-- Paspoortkaart (illustratie) -->
+                <div class="flex-[1_1_360px] max-w-md min-w-0 relative animate-fade-up" style="animation-delay: 0.1s;" aria-hidden="true">
+                    <div class="website-card rounded-3xl p-7 flex flex-col gap-[18px]">
+                        <div class="flex items-center gap-3.5">
+                            <div class="w-[52px] h-[52px] rounded-2xl flex items-center justify-center font-bold text-lg" style="background: linear-gradient(135deg, #1e3a8a, #7e22ce);">VS</div>
+                            <div class="flex-1 min-w-0">
+                                <p class="text-[17px] font-semibold">Voorbeeldspeler</p>
+                                <p class="text-[13px] text-slate-400 mt-0.5">Playdrive-account</p>
+                            </div>
+                            <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-green-500/10 border border-green-500/30 text-green-400">Actief</span>
+                        </div>
+                        <div class="h-px" style="background: linear-gradient(90deg, transparent, rgba(75,98,148,0.4), transparent)" />
+                        <div class="grid grid-cols-3 gap-2.5">
+                            <div v-for="stat in heroStats" :key="stat.label" class="landing-tile rounded-2xl p-3 text-center">
+                                <p class="text-[22px] font-bold">{{ stat.value }}</p>
+                                <p class="text-xs text-slate-400 mt-0.5">{{ stat.label }}</p>
+                            </div>
+                        </div>
+                        <div class="landing-tile rounded-2xl p-3.5 flex items-center gap-3">
+                            <div class="w-[38px] h-[38px] rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center shrink-0">
+                                <TrophyIcon class="w-5 h-5 text-amber-400" />
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <p class="text-sm text-slate-200">Nieuw record op Motocross Go!</p>
+                                <p class="text-xs text-slate-400 mt-0.5">Game-INN · gisteren</p>
+                            </div>
+                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">#1</span>
+                        </div>
+                        <div class="flex items-center justify-between text-[13px]">
+                            <span class="text-slate-400">Lidkaart Game-INN</span>
+                            <span class="flex items-center gap-1 text-blue-400">Toon QR-code <ChevronRightIcon class="w-3.5 h-3.5" /></span>
+                        </div>
                     </div>
                 </div>
+            </section>
 
-                <div>
-                    <label class="block text-xs uppercase tracking-wider mb-1.5" style="color: var(--text-soft); opacity: 0.8;">E-mailadres</label>
-                    <input
-                        v-model="form.email"
-                        type="email"
-                        class="website-input"
-                        placeholder="jan@example.com"
-                        required
-                        autocomplete="email"
-                    />
+            <!-- Wat je ermee doet -->
+            <section class="max-w-6xl mx-auto px-5 sm:px-8 pb-20">
+                <div class="flex flex-wrap gap-5">
+                    <div v-for="feature in features" :key="feature.title" class="website-card rounded-3xl p-7 flex-[1_1_300px]">
+                        <div class="w-11 h-11 rounded-[14px] flex items-center justify-center" :class="feature.color">
+                            <component :is="feature.icon" class="w-[22px] h-[22px]" />
+                        </div>
+                        <h2 class="mt-[18px] mb-2 text-xl font-semibold">{{ feature.title }}</h2>
+                        <p class="text-[15px] leading-relaxed" style="color: var(--text-soft);">{{ feature.text }}</p>
+                    </div>
                 </div>
+            </section>
 
-                <div>
-                    <label class="block text-xs uppercase tracking-wider mb-1.5" style="color: var(--text-soft); opacity: 0.8;">Wachtwoord</label>
-                    <input
-                        v-model="form.password"
-                        type="password"
-                        class="website-input"
-                        placeholder="Minimaal 8 tekens"
-                        required
-                        minlength="8"
-                        autocomplete="new-password"
-                    />
+            <!-- Games -->
+            <section id="games" class="max-w-6xl mx-auto px-5 sm:px-8 pb-24 scroll-mt-6">
+                <p class="landing-eyebrow">Playmix games</p>
+                <h2 class="landing-title text-3xl sm:text-4xl mt-2.5 mb-8">Onze games</h2>
+                <div class="flex flex-wrap gap-5">
+                    <article v-for="game in games" :key="game.name" class="website-card rounded-3xl overflow-hidden flex flex-col flex-[1_1_250px]">
+                        <div class="landing-game-head h-[150px] flex items-center justify-center px-5">
+                            <h3 class="landing-title text-2xl text-center">{{ game.name }}</h3>
+                        </div>
+                        <div class="p-5 flex flex-col gap-3 flex-1">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex flex-wrap gap-1.5">
+                                    <span v-for="tag in game.tags" :key="tag" class="landing-pill">{{ tag }}</span>
+                                </div>
+                                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-300">Binnenkort</span>
+                            </div>
+                            <div class="flex-1" />
+                            <RouterLink to="/registreren" class="website-btn-ghost w-full justify-center">
+                                <BellIcon class="w-[18px] h-[18px]" />
+                                Hou me op de hoogte
+                            </RouterLink>
+                        </div>
+                    </article>
                 </div>
+            </section>
 
-                <div>
-                    <label class="block text-xs uppercase tracking-wider mb-1.5" style="color: var(--text-soft); opacity: 0.8;">Herhaal wachtwoord</label>
-                    <input
-                        v-model="form.password_confirmation"
-                        type="password"
-                        class="website-input"
-                        placeholder="········"
-                        required
-                        autocomplete="new-password"
-                    />
+            <!-- Speel bij Game-INN -->
+            <section id="speelzaken" class="max-w-6xl mx-auto px-5 sm:px-8 pb-24 scroll-mt-6">
+                <p class="landing-eyebrow">Speelzaken met Playdrive</p>
+                <h2 class="landing-title text-3xl sm:text-4xl mt-2.5 mb-8">Speel bij Game-INN</h2>
+                <div class="website-card rounded-3xl p-8 flex flex-wrap gap-8 items-center">
+                    <div class="flex-[1_1_320px] min-w-0 flex flex-col gap-3.5">
+                        <p class="text-sm text-slate-400 flex items-center gap-1.5">
+                            <MapPinIcon class="w-4 h-4" />
+                            Waregem
+                        </p>
+                        <p class="text-[17px] leading-relaxed" style="color: var(--text-soft);">
+                            Arcadekasten, VR, retroconsoles, LAN-gaming en bordspellen. Word lid en je lidkaart, abonnement en reservaties zitten meteen in je Playdrive-account.
+                        </p>
+                        <div class="flex flex-wrap gap-2.5 mt-1">
+                            <RouterLink :to="`/join/${GAME_INN_SLUG}`" class="website-btn-primary landing-btn">Word lid</RouterLink>
+                            <a :href="`/venues/${GAME_INN_SLUG}`" class="website-btn-ghost">Bekijk Game-INN</a>
+                        </div>
+                    </div>
+                    <ul class="flex-[1_1_280px] min-w-0 grid grid-cols-2 gap-2.5">
+                        <li v-for="item in venuePerks" :key="item.label" class="landing-tile rounded-2xl px-4 py-3.5 flex items-center gap-3">
+                            <component :is="item.icon" class="w-5 h-5 text-blue-400 shrink-0" />
+                            <span class="text-sm text-slate-200">{{ item.label }}</span>
+                        </li>
+                    </ul>
                 </div>
+            </section>
 
-                <!-- Foutmeldingen -->
-                <div v-if="errors.length" class="rounded-2xl px-4 py-3 space-y-1" style="background: rgba(239,68,68,0.10); border: 1px solid rgba(239,68,68,0.25);">
-                    <p v-for="error in errors" :key="error" class="text-sm" style="color: #fca5a5;">{{ error }}</p>
+            <!-- Code koppelen -->
+            <section id="koppelen" class="max-w-6xl mx-auto px-5 sm:px-8 pb-24 scroll-mt-6">
+                <div class="website-card rounded-3xl p-8 flex flex-wrap items-center gap-7">
+                    <div class="flex-[1_1_380px] min-w-0">
+                        <div class="flex items-center gap-3 mb-2">
+                            <h2 class="text-2xl font-semibold">Code op je scherm?</h2>
+                            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-300">Binnenkort</span>
+                        </div>
+                        <p class="text-[15px] leading-relaxed" style="color: var(--text-soft);">
+                            Een game of arcadekast toont een code. Vul ze hier in, of scan de QR-code met je gsm, en je speelt met je eigen account.
+                        </p>
+                    </div>
+                    <form class="flex-[1_1_340px] min-w-0 flex flex-wrap gap-2.5 items-end" @submit.prevent>
+                        <div class="flex-[1_1_200px] min-w-0">
+                            <label for="koppelcode" class="block text-xs uppercase tracking-wider mb-1.5" style="color: var(--text-soft); opacity: 0.8;">Koppelcode</label>
+                            <input id="koppelcode" type="text" class="website-input tracking-[0.12em]" placeholder="bv. K7Q-2MX" disabled />
+                        </div>
+                        <button type="submit" class="website-btn-primary landing-btn" disabled>Koppelen</button>
+                    </form>
                 </div>
+            </section>
 
-                <button type="submit" class="website-btn-primary mt-1" :disabled="loading">
-                    <span v-if="!loading">Account aanmaken</span>
-                    <span v-else class="flex items-center justify-center gap-2">
-                        <span class="loader-dot" />
-                        <span class="loader-dot" />
-                        <span class="loader-dot" />
-                    </span>
-                </button>
-            </form>
-
-            <!-- Al een account -->
-            <div v-if="!success" class="mt-6 pt-5 text-center" style="border-top: 1px solid rgba(75,98,148,0.20);">
-                <p class="text-xs uppercase tracking-widest mb-3" style="color: var(--text-soft); opacity: 0.65;">Al een account?</p>
-                <a href="/member" class="website-btn-ghost">
-                    <svg class="w-4 h-4 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="5" y="2" width="14" height="20" rx="2"/>
-                        <line x1="12" y1="18" x2="12.01" y2="18"/>
-                    </svg>
-                    Open de Playdrive app
-                </a>
-            </div>
-
-            <!-- Successtate -->
-            <div v-if="success" class="py-2 animate-fade-up">
-                <div class="w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-5" style="background: rgba(34,197,94,0.10); border: 1px solid rgba(34,197,94,0.22);">
-                    <svg class="w-7 h-7" style="color: #4ade80;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="20 6 9 17 4 12"/>
-                    </svg>
+            <!-- Footer -->
+            <footer style="border-top: 1px solid rgba(75,98,148,0.2);">
+                <div class="max-w-6xl mx-auto px-5 sm:px-8 py-8 flex flex-wrap items-center justify-between gap-5">
+                    <div class="flex items-center gap-4">
+                        <img :src="'/images/logos/logo_header.png'" alt="Playdrive" class="h-[26px] w-auto opacity-85" />
+                        <span class="text-[13px] text-slate-400">© {{ year }} Playdrive · playdrive.be</span>
+                    </div>
+                    <nav aria-label="Footer" class="flex flex-wrap gap-6 text-sm">
+                        <a href="/business" class="text-blue-400 hover:text-blue-300 inline-flex items-center gap-1.5">
+                            Voor zaken en organisatoren
+                            <ArrowRightIcon class="w-3.5 h-3.5" />
+                        </a>
+                    </nav>
                 </div>
-                <h2 class="text-lg font-semibold mb-2.5" style="color: var(--text-main);">Welkom bij Playdrive!</h2>
-                <p class="text-sm leading-relaxed mb-1" style="color: var(--text-soft);">
-                    Je account is aangemaakt. Bevestig je e-mailadres om verder te gaan.
-                </p>
-                <div class="inline-flex items-center gap-2 mt-3.5 px-3.5 py-2 rounded-xl text-sm" style="background: rgba(59,130,246,0.10); border: 1px solid rgba(59,130,246,0.22); color: #93c5fd;">
-                    <svg class="w-4 h-4 opacity-75 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="2" y="4" width="20" height="16" rx="2"/>
-                        <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
-                    </svg>
-                    <span>Bevestigingsmail verstuurd naar {{ form.email }}</span>
-                </div>
+            </footer>
 
-                <div class="mt-6 pt-5" style="border-top: 1px solid rgba(75,98,148,0.20);">
-                    <p class="text-xs uppercase tracking-widest mb-3" style="color: var(--text-soft); opacity: 0.65;">Na bevestiging</p>
-                    <a href="/member" class="website-btn-ghost">
-                        <svg class="w-4 h-4 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="5" y="2" width="14" height="20" rx="2"/>
-                            <line x1="12" y1="18" x2="12.01" y2="18"/>
-                        </svg>
-                        Open Playdrive
-                    </a>
-                </div>
-            </div>
-
-        </div>
-
-        <p class="mt-6 text-xs" style="color: rgba(159,178,217,0.35);">© 2026 Playdrive · playdrive.be</p>
         </div>
     </div>
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import {
+    QrCodeIcon,
+    TrophyIcon,
+    ChevronRightIcon,
+    RectangleStackIcon,
+    ChartBarIcon,
+    MapPinIcon,
+    BellIcon,
+    ArrowRightIcon,
+    IdentificationIcon,
+    CalendarDaysIcon,
+    PuzzlePieceIcon,
+    ComputerDesktopIcon,
+    TicketIcon,
+} from '@heroicons/vue/24/outline'
 
-const form = reactive({
-    first_name: '',
-    last_name: '',
-    email: '',
-    password: '',
-    password_confirmation: '',
-})
+// Slug van Game-INN (zelfde als in /join/{slug} en /venues/{slug})
+const GAME_INN_SLUG = 'game-inn'
 
-const loading = ref(false)
-const success = ref(false)
-const errors = ref([])
+const year = new Date().getFullYear()
 
-async function submit() {
-    errors.value = []
+// Illustratie in de hero — geen echte data
+const heroStats = [
+    { value: '2', label: 'Games' },
+    { value: '14', label: 'Highscores' },
+    { value: '1', label: 'Speelzaak' },
+]
 
-    if (form.password !== form.password_confirmation) {
-        errors.value = ['De wachtwoorden komen niet overeen.']
-        return
-    }
+const features = [
+    {
+        title: 'Je games',
+        text: 'Al je Playdrive-games in één bibliotheek, met cloud saves en achievements. Log in en speel verder waar je was.',
+        icon: RectangleStackIcon,
+        color: 'bg-blue-500/15 border border-blue-500/25 text-blue-400',
+    },
+    {
+        title: 'Je scores',
+        text: 'Thuis én in de speelzaak. Zie waar je staat, en krijg een seintje als iemand je record afpakt.',
+        icon: ChartBarIcon,
+        color: 'bg-amber-500/15 border border-amber-500/25 text-amber-400',
+    },
+    {
+        title: 'Je speelzaken',
+        text: 'Je lidkaart, abonnement en reservaties op je gsm. Eén account, ook in elke andere Playdrive-speelzaak.',
+        icon: MapPinIcon,
+        color: 'bg-emerald-500/15 border border-emerald-500/25 text-emerald-400',
+    },
+]
 
-    loading.value = true
+const games = [
+    { name: 'Orbles', tags: ['Streamers'] },
+    { name: 'Retro Crisis 99', tags: ['Arcade'] },
+    { name: 'Carnihilation', tags: ['Thuis', 'Arcade'] },
+    { name: 'Top Hat Derby', tags: ['Events', 'Streamers'] },
+]
 
-    try {
-        const res = await fetch('/member-api/v1/auth/register', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
-            },
-            body: JSON.stringify(form),
-        })
-
-        const data = await res.json()
-
-        if (!res.ok) {
-            if (data.errors) {
-                errors.value = Object.values(data.errors).flat()
-            } else {
-                errors.value = [data.message ?? 'Er ging iets mis. Probeer opnieuw.']
-            }
-            return
-        }
-
-        success.value = true
-
-    } catch {
-        errors.value = ['Verbinding mislukt. Controleer je internet en probeer opnieuw.']
-    } finally {
-        loading.value = false
-    }
-}
+const venuePerks = [
+    { label: 'Lidkaart in je app', icon: IdentificationIcon },
+    { label: 'Online reserveren', icon: CalendarDaysIcon },
+    { label: 'Abonnementen', icon: TicketIcon },
+    { label: 'Arcadekasten', icon: TrophyIcon },
+    { label: 'Retro, VR en LAN', icon: ComputerDesktopIcon },
+    { label: 'Bordspellen', icon: PuzzlePieceIcon },
+]
 </script>
