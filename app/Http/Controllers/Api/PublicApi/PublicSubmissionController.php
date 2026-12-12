@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\PublicApi;
 
 use App\Http\Controllers\Controller;
+use App\Models\BookingFormEventTypeConfig;
 use App\Models\CateringOption;
 use App\Models\EventType;
 use App\Models\GiftVoucher;
@@ -36,6 +37,15 @@ class PublicSubmissionController extends Controller
             ?? $this->resolveIdByCode(StayOption::class, $tenant->id, $data['stay_option_code'] ?? null);
         $data['catering_option_id'] = $data['catering_option_id']
             ?? $this->resolveIdByCode(CateringOption::class, $tenant->id, $data['catering_option_code'] ?? null);
+
+        // Verjaardagsformule bepaalt de catering: met formule = pannenkoeken,
+        // zonder formule = geen formulecatering.
+        $data['catering_option_id'] = $this->applyBirthdayFormulaCatering(
+            $tenant->id,
+            $data['event_type_id'] ?? null,
+            array_key_exists('birthday_formula', $data) ? $data['birthday_formula'] : null,
+            $data['catering_option_id'] ?? null,
+        );
 
         $registration = Registration::query()->create([
             'tenant_id' => $tenant->id,
@@ -315,6 +325,67 @@ class PublicSubmissionController extends Controller
             ->value('id');
 
         return $id !== null ? (int) $id : null;
+    }
+
+    /**
+     * Met verjaardagsformule hoort de formulecatering (pannenkoeken) erbij,
+     * ook als het formulier zelf geen catering meestuurt. Zonder formule
+     * wordt die formulecatering net weggehaald.
+     */
+    protected function applyBirthdayFormulaCatering(int $tenantId, ?int $eventTypeId, mixed $formula, ?int $cateringId): ?int
+    {
+        if ($formula === null) {
+            return $cateringId;
+        }
+
+        $formulaCateringId = $this->formulaCateringId($tenantId, $eventTypeId);
+
+        if ((bool) $formula) {
+            return $cateringId ?? $formulaCateringId;
+        }
+
+        return ($formulaCateringId !== null && $cateringId === $formulaCateringId) ? null : $cateringId;
+    }
+
+    /**
+     * De catering van de verjaardagsformule:
+     * 1. de cateringoptie met "pannenkoek" (of "pancake") in code of naam;
+     * 2. anders de automatische catering uit de formulierconfig van dit soort feest.
+     */
+    protected function formulaCateringId(int $tenantId, ?int $eventTypeId): ?int
+    {
+        $id = CateringOption::query()
+            ->where('tenant_id', $tenantId)
+            ->where('is_active', true)
+            ->where(fn ($q) => $q
+                ->whereRaw('lower(code) like ?', ['%pannenk%'])
+                ->orWhereRaw('lower(name) like ?', ['%pannenk%'])
+                ->orWhereRaw('lower(code) like ?', ['%pancake%']))
+            ->orderBy('sort_order')
+            ->value('id');
+
+        if ($id !== null) {
+            return (int) $id;
+        }
+
+        if (! $eventTypeId) {
+            return null;
+        }
+
+        $options = BookingFormEventTypeConfig::query()
+            ->where('tenant_id', $tenantId)
+            ->where('event_type_id', $eventTypeId)
+            ->value('audience_options');
+
+        $options = is_string($options) ? json_decode($options, true) : $options;
+
+        foreach ((array) $options as $option) {
+            if (! empty($option['auto_catering_option_id'])) {
+                return (int) $option['auto_catering_option_id'];
+            }
+        }
+
+        return null;
     }
 
     protected function nullableValue(mixed $value): mixed

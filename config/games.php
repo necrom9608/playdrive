@@ -11,4 +11,8 @@ return [
         'name'         => 'ORBLES',
         'max_installs' => 3,
     ],
+    'liegebeest' => [
+        'name'         => 'LIEGEBEEST',
+        'max_installs' => 3,
+    ],
 ];
