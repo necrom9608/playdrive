@@ -220,6 +220,9 @@ Route::prefix('api/backoffice')->group(function () {
         Route::delete('/rosters/assignments/{assignment}', [RosterController::class, 'removeAssignment']);
 
         Route::get('/roster-leave', [RosterLeaveController::class, 'index']);
+        Route::post('/roster-leave', [RosterLeaveController::class, 'store']);
+        Route::put('/roster-leave/{leave}', [RosterLeaveController::class, 'update']);
+        Route::delete('/roster-leave/{leave}', [RosterLeaveController::class, 'destroy']);
         Route::post('/roster-leave/{leave}/approve', [RosterLeaveController::class, 'approve']);
         Route::post('/roster-leave/{leave}/reject', [RosterLeaveController::class, 'reject']);
 

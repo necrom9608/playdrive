@@ -131,6 +131,13 @@
                 <span class="text-sm font-medium text-white">{{ weekRangeLabel }}</span>
 
                 <div class="ml-auto flex flex-wrap gap-2">
+                    <select v-model.number="generateWeeks" :disabled="weekBusy" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-sky-500" title="Hoeveel weken vanaf deze week inplannen">
+                        <option :value="1">Deze week</option>
+                        <option :value="2">2 weken</option>
+                        <option :value="4">4 weken</option>
+                        <option :value="8">8 weken</option>
+                        <option :value="12">12 weken</option>
+                    </select>
                     <button type="button" :disabled="weekBusy" class="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:opacity-50" @click="doGenerate">Genereer uit rooster</button>
                     <button type="button" :disabled="weekBusy" class="rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-slate-800 disabled:opacity-50" @click="doReset">Reset week</button>
                 </div>
@@ -139,13 +146,31 @@
             <div v-if="weekLoading" class="py-8 text-center text-sm text-slate-400">Laden...</div>
 
             <div v-else class="grid gap-3 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-7">
-                <section v-for="day in weekDays" :key="day.date" class="rounded-2xl border border-slate-800 bg-slate-900/70 p-3">
+                <section v-for="day in weekDays" :key="day.date" class="rounded-2xl border p-3" :class="day.opening && !day.opening.is_open ? 'border-slate-800/60 bg-slate-900/30' : 'border-slate-800 bg-slate-900/70'">
                     <div class="mb-2 flex items-baseline justify-between">
                         <div>
                             <div class="text-sm font-semibold" :class="isToday(day.date) ? 'text-sky-300' : 'text-white'">{{ weekdayLabel(day.date) }}</div>
                             <div class="text-xs text-slate-500">{{ dayMonth(day.date) }}</div>
                         </div>
                         <span class="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] text-slate-400">{{ seasonLabel(day.season_key) }}</span>
+                    </div>
+
+                    <!-- Openingsuren van die dag (incl. uitzonderingen) -->
+                    <div v-if="day.opening" class="mb-2 rounded-lg px-2 py-1 text-[11px]" :class="day.opening.is_open ? 'bg-emerald-500/10 text-emerald-300' : 'bg-slate-800/70 text-slate-400'">
+                        <template v-if="day.opening.is_open">Open {{ day.opening.from }}–{{ day.opening.until }}</template>
+                        <template v-else>Gesloten</template>
+                        <span v-if="day.opening.label" class="text-slate-400"> · {{ day.opening.label }}</span>
+                    </div>
+
+                    <!-- Wie heeft verlof op deze dag -->
+                    <div v-if="leavesForDay(day.date).length" class="mb-2 flex flex-wrap gap-1">
+                        <span
+                            v-for="l in leavesForDay(day.date)"
+                            :key="l.key"
+                            class="rounded px-1.5 py-0.5 text-[10px]"
+                            :class="l.status === 'approved' ? 'bg-rose-500/15 text-rose-200' : 'border border-dashed border-amber-400/50 text-amber-200'"
+                            :title="l.status === 'approved' ? 'Goedgekeurd verlof' : 'Verlof aangevraagd (nog niet beoordeeld)'"
+                        >{{ l.name }} · {{ l.type_label }}<template v-if="l.time"> {{ l.time }}</template></span>
                     </div>
 
                     <div class="space-y-2">
@@ -167,10 +192,10 @@
                                     v-for="a in shift.assignments"
                                     :key="a.id"
                                     class="rounded px-1.5 py-0.5 text-[10px]"
-                                    :class="userHasLeave(a.user_id, day.date)
+                                    :class="userHasLeave(a.user_id, day.date, shift)
                                         ? 'bg-rose-500/25 text-rose-200 ring-1 ring-rose-400/50 line-through'
                                         : 'bg-slate-950/60 text-slate-200'"
-                                    :title="userHasLeave(a.user_id, day.date) ? 'Verlof aangevraagd of goedgekeurd in deze periode' : ''"
+                                    :title="userHasLeave(a.user_id, day.date, shift) ? 'Verlof aangevraagd of goedgekeurd in deze periode' : ''"
                                 >{{ a.name }}</span>
                             </div>
                             <div v-if="shift.note" class="mt-1 truncate text-[10px] italic text-amber-300/80">{{ shift.note }}</div>
@@ -196,17 +221,21 @@
                 <p v-else class="text-xs text-slate-500">Nog niemand ingepland deze week.</p>
             </section>
 
-            <p class="text-xs text-slate-500">Klik een blok om personen toe te wijzen of het aan te passen. Een gewenst aantal toont “x van y”. <span class="text-rose-300">Een rood doorstreepte naam</span> betekent dat die persoon verlof heeft aangevraagd of gekregen in die periode.</p>
+            <p class="text-xs text-slate-500">Klik een blok om personen toe te wijzen of het aan te passen. Een gewenst aantal toont “x van y”. <span class="text-rose-300">Een rood doorstreepte naam</span> betekent dat die persoon verlof heeft aangevraagd of gekregen tijdens die shift. Bij genereren worden dagen die via een uitzondering gesloten zijn overgeslagen, en vaste invullers met goedgekeurd verlof niet ingezet.</p>
         </div>
 
         <!-- ============================================================ -->
         <!--  TAB: Verlof                                                  -->
         <!-- ============================================================ -->
         <div v-if="activeTab === 'leave'" class="space-y-4">
+            <div class="flex justify-end">
+                <button type="button" class="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500" @click="openNewLeave">Verlof toevoegen</button>
+            </div>
+
             <div v-if="leaveLoading" class="py-8 text-center text-sm text-slate-400">Laden...</div>
 
             <div v-else-if="leaveRequests.length === 0" class="rounded-2xl border border-slate-800 bg-slate-900 p-8 text-center text-sm text-slate-400">
-                Nog geen verlofaanvragen.
+                Nog geen verlof. Medewerkers vragen het aan in de staff-app, of je voegt het hier zelf toe.
             </div>
 
             <div v-else class="space-y-3">
@@ -229,25 +258,50 @@
                                         'bg-slate-700/40 text-slate-400': req.status === 'cancelled',
                                     }"
                                 >{{ req.status_label }}</span>
+                                <span class="flex items-center gap-1 rounded-full bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">
+                                    <span class="h-2 w-2 rounded-full" :style="{ backgroundColor: req.type_color }" />{{ req.type_label }}
+                                </span>
+                                <span v-if="req.source === 'backoffice'" class="text-[11px] text-slate-500">zelf ingevoerd</span>
                             </div>
-                            <div class="mt-1 text-sm text-slate-300">{{ req.period_label }} <span class="text-slate-500">· {{ req.days }} dag(en)</span></div>
+                            <div class="mt-1 text-sm text-slate-300">{{ req.period_label }} <span class="text-slate-500">· {{ req.days }} dag(en)<template v-if="req.time_label"> · {{ req.time_label }}</template></span></div>
                             <div v-if="req.reason" class="mt-1 text-sm text-slate-400">“{{ req.reason }}”</div>
                             <div v-if="req.reviewed_at_label" class="mt-1 text-[11px] text-slate-500">Beoordeeld op {{ req.reviewed_at_label }}</div>
                         </div>
 
-                        <div v-if="req.status === 'pending'" class="flex shrink-0 gap-2">
+                        <div v-if="req.status === 'pending'" class="flex shrink-0 flex-wrap gap-2">
                             <button
+                                v-if="req.conflict_count > 0"
                                 type="button"
                                 :disabled="leaveBusyId === req.id"
                                 class="rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                                title="Goedkeuren en de persoon uit de botsende shiften halen"
+                                @click="reviewLeave(req, 'approve', true)"
+                            >Goedkeuren + uit shiften halen</button>
+                            <button
+                                type="button"
+                                :disabled="leaveBusyId === req.id"
+                                class="rounded-xl px-3.5 py-2 text-sm font-semibold transition disabled:opacity-50"
+                                :class="req.conflict_count > 0 ? 'border border-emerald-600/60 text-emerald-300 hover:bg-emerald-600/10' : 'bg-emerald-600 text-white hover:bg-emerald-500'"
                                 @click="reviewLeave(req, 'approve')"
-                            >Goedkeuren</button>
+                            >{{ req.conflict_count > 0 ? 'Enkel goedkeuren' : 'Goedkeuren' }}</button>
                             <button
                                 type="button"
                                 :disabled="leaveBusyId === req.id"
                                 class="rounded-xl border border-slate-700 px-3.5 py-2 text-sm font-medium text-slate-300 transition hover:bg-slate-800 disabled:opacity-50"
                                 @click="reviewLeave(req, 'reject')"
                             >Afwijzen</button>
+                            <button type="button" class="rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-300 transition hover:bg-slate-800" @click="openEditLeave(req)">Bewerken</button>
+                        </div>
+                        <div v-else-if="req.status === 'approved'" class="flex shrink-0 flex-wrap gap-2">
+                            <button
+                                v-if="req.conflict_count > 0"
+                                type="button"
+                                :disabled="leaveBusyId === req.id"
+                                class="rounded-xl border border-rose-500/40 px-3 py-2 text-sm font-medium text-rose-200 transition hover:bg-rose-500/10 disabled:opacity-50"
+                                @click="clearLeaveConflicts(req)"
+                            >Uit shiften halen</button>
+                            <button type="button" class="rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-300 transition hover:bg-slate-800" @click="openEditLeave(req)">Bewerken</button>
+                            <button type="button" :disabled="leaveBusyId === req.id" class="rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-400 transition hover:bg-slate-800 disabled:opacity-50" @click="doCancelLeave(req)">Intrekken</button>
                         </div>
                     </div>
 
@@ -277,6 +331,12 @@
             @close="slotModalOpen = false" @submit="handleSlotSubmit" @delete="handleSlotDelete"
         />
 
+        <LeaveFormModal
+            :open="leaveModalOpen" :saving="leaveSaving" :error="leaveError"
+            :leave="activeLeave" :staff="staff" :types="leaveTypes"
+            @close="leaveModalOpen = false" @submit="handleLeaveSubmit"
+        />
+
         <ShiftEditModal
             :open="shiftModalOpen" :saving="shiftSaving" :assignment-busy="assignmentBusy" :error="shiftError"
             :shift="activeShift" :roles="roles" :staff="staff" :date-label="activeShiftDate ? fullDate(activeShiftDate) : ''"
@@ -291,11 +351,12 @@ import { computed, onMounted, ref, watch } from 'vue'
 import RoleFormModal from '../components/RoleFormModal.vue'
 import SlotFormModal from '../components/SlotFormModal.vue'
 import ShiftEditModal from '../components/ShiftEditModal.vue'
+import LeaveFormModal from '../components/LeaveFormModal.vue'
 import {
     addAssignment, createRole, createShift, createSlot,
     deleteRole, deleteShift, deleteSlot, fetchRosterBase, fetchSlots, fetchWeek,
     generateWeek, removeAssignment, resetWeek, updateRole, updateShift, updateSlot,
-    fetchLeaveRequests, approveLeave, rejectLeave,
+    fetchLeaveRequests, approveLeave, rejectLeave, createLeave, updateLeave, cancelLeave,
 } from '../services/rosterApi'
 
 // ─── Constanten ─────────────────────────────────────────────────────────────
@@ -349,6 +410,7 @@ const weekShifts  = ref([])
 const weekLeaves  = ref([])
 const weekLoading = ref(false)
 const weekBusy    = ref(false)
+const generateWeeks = ref(1)
 const shiftModalOpen = ref(false)
 const shiftSaving    = ref(false)
 const shiftError     = ref('')
@@ -361,6 +423,11 @@ const leaveRequests   = ref([])
 const leaveLoading    = ref(false)
 const leaveBusyId     = ref(null)
 const leavePendingCount = ref(0)
+const leaveTypes      = ref([])
+const leaveModalOpen  = ref(false)
+const leaveSaving     = ref(false)
+const leaveError      = ref('')
+const activeLeave     = ref(null)
 
 // ─── Datum-helpers ──────────────────────────────────────────────────────────
 function toISO(d) {
@@ -529,10 +596,33 @@ function applyWeek(res) {
     if (res.staff) staff.value = res.staff
 }
 
-// Heeft deze persoon (aangevraagd/goedgekeurd) verlof op deze dag?
-function userHasLeave(userId, date) {
-    return weekLeaves.value.some(l =>
-        l.user_id === userId && date >= l.start_date && date <= l.end_date)
+// Valt dit verlof op deze dag (en, bij deeldag-verlof, binnen de uren van de shift)?
+function leaveCovers(l, date, shift = null) {
+    if (date < l.start_date || date > l.end_date) return false
+    if (!l.start_time || !l.end_time || !shift) return true
+    let s = parseHM(shift.starts_at), e = parseHM(shift.ends_at)
+    if (e <= s) e += 1440
+    let ls = parseHM(l.start_time), le = parseHM(l.end_time)
+    if (le <= ls) le += 1440
+    return s < le && ls < e
+}
+
+// Heeft deze persoon (aangevraagd/goedgekeurd) verlof tijdens deze shift?
+function userHasLeave(userId, date, shift = null) {
+    return weekLeaves.value.some(l => l.user_id === userId && leaveCovers(l, date, shift))
+}
+
+// Verlof dat op deze dag valt, voor de lijn bovenaan de dagkolom.
+function leavesForDay(date) {
+    return weekLeaves.value
+        .filter(l => leaveCovers(l, date))
+        .map((l, i) => ({
+            key: `${l.user_id}-${l.start_date}-${i}`,
+            name: staffName(l.user_id),
+            type_label: l.type_label || 'Verlof',
+            time: l.start_time && l.end_time ? `${l.start_time}–${l.end_time}` : '',
+            status: l.status,
+        }))
 }
 
 // ─── Uren-overzicht per medewerker ──────────────────────────────────────────
@@ -600,10 +690,21 @@ function goToday() { weekStart.value = mondayOf(new Date()); loadWeek() }
 async function doGenerate() {
     weekBusy.value = true; error.value = ''; success.value = ''
     try {
-        const res = await generateWeek(weekStart.value)
+        const res = await generateWeek(weekStart.value, generateWeeks.value)
         applyWeek(res)
-        success.value = res.created > 0 ? `${res.created} blok(ken) gegenereerd.` : 'Geen nieuwe blokken — alle dagen hadden al planning.'
-        setTimeout(() => (success.value = ''), 3500)
+        const scope = res.weeks > 1 ? ` over ${res.weeks} weken` : ''
+        const parts = [res.created > 0
+            ? `${res.created} blok(ken) gegenereerd${scope}.`
+            : `Geen nieuwe blokken${scope} — alle dagen hadden al planning.`]
+        if (res.closed_days?.length) {
+            const list = res.closed_days.map(d => dayMonth(d.date) + (d.label ? ` (${d.label})` : '')).join(', ')
+            parts.push(`Overgeslagen want gesloten: ${list}.`)
+        }
+        if (res.skipped_defaults > 0) {
+            parts.push(`${res.skipped_defaults} vaste invuller(s) niet ingezet wegens verlof.`)
+        }
+        success.value = parts.join(' ')
+        setTimeout(() => (success.value = ''), 6000)
     } catch (err) {
         error.value = err?.data?.message || 'Genereren mislukt.'
     } finally {
@@ -698,6 +799,7 @@ async function loadLeave() {
         const res = await fetchLeaveRequests()
         leaveRequests.value = res.data || []
         leavePendingCount.value = res.pending_count || 0
+        leaveTypes.value = res.types || []
     } catch (err) {
         error.value = err?.data?.message || 'Kon verlofaanvragen niet laden.'
     } finally {
@@ -705,17 +807,85 @@ async function loadLeave() {
     }
 }
 
-async function reviewLeave(req, action) {
-    if (action === 'approve' && req.conflict_count > 0) {
-        if (!confirm(`Let op: deze periode valt samen met ${req.conflict_count} ingeplande shift(en) van ${req.staff_name}. Toch goedkeuren?`)) return
+function replaceLeave(item) {
+    const exists = leaveRequests.value.some(r => r.id === item.id)
+    leaveRequests.value = exists
+        ? leaveRequests.value.map(r => (r.id === item.id ? item : r))
+        : [item, ...leaveRequests.value]
+    leavePendingCount.value = leaveRequests.value.filter(r => r.status === 'pending').length
+}
+function flash(msg, ms = 3500) {
+    success.value = msg
+    setTimeout(() => (success.value = ''), ms)
+}
+function removedLabel(n) {
+    return n > 0 ? ` Uit ${n} shift(en) gehaald.` : ''
+}
+
+function openNewLeave() { activeLeave.value = null; leaveError.value = ''; leaveModalOpen.value = true }
+function openEditLeave(req) { activeLeave.value = req; leaveError.value = ''; leaveModalOpen.value = true }
+
+async function handleLeaveSubmit(payload) {
+    leaveSaving.value = true; leaveError.value = ''
+    try {
+        const res = activeLeave.value?.id
+            ? await updateLeave(activeLeave.value.id, payload)
+            : await createLeave(payload)
+        replaceLeave(res.data)
+        leaveModalOpen.value = false
+        flash((activeLeave.value?.id ? 'Verlof bijgewerkt.' : 'Verlof toegevoegd.') + removedLabel(res.removed))
+        if (weekDays.value.length) loadWeek()
+    } catch (err) {
+        leaveError.value = err?.data?.message || 'Opslaan mislukt.'
+    } finally {
+        leaveSaving.value = false
+    }
+}
+
+async function doCancelLeave(req) {
+    if (!confirm(`Verlof van ${req.staff_name} (${req.period_label}) intrekken? Shiften worden niet automatisch opnieuw ingevuld.`)) return
+    leaveBusyId.value = req.id; error.value = ''
+    try {
+        const res = await cancelLeave(req.id)
+        replaceLeave(res.data)
+        flash('Verlof ingetrokken.')
+        if (weekDays.value.length) loadWeek()
+    } catch (err) {
+        error.value = err?.data?.message || 'Intrekken mislukt.'
+    } finally {
+        leaveBusyId.value = null
+    }
+}
+
+// Al goedgekeurd verlof: persoon alsnog uit de botsende shiften halen.
+async function clearLeaveConflicts(req) {
+    if (!confirm(`${req.staff_name} uit ${req.conflict_count} shift(en) halen?`)) return
+    leaveBusyId.value = req.id; error.value = ''
+    try {
+        const res = await updateLeave(req.id, {
+            user_id: req.user_id, type: req.type, start_date: req.start_date, end_date: req.end_date,
+            start_time: req.start_time, end_time: req.end_time, reason: req.reason, remove_from_shifts: true,
+        })
+        replaceLeave(res.data)
+        flash('Klaar.' + removedLabel(res.removed))
+        if (weekDays.value.length) loadWeek()
+    } catch (err) {
+        error.value = err?.data?.message || 'Bijwerken mislukt.'
+    } finally {
+        leaveBusyId.value = null
+    }
+}
+
+async function reviewLeave(req, action, removeFromShifts = false) {
+    if (action === 'approve' && req.conflict_count > 0 && !removeFromShifts) {
+        if (!confirm(`Let op: deze periode valt samen met ${req.conflict_count} ingeplande shift(en) van ${req.staff_name}. Goedkeuren en de persoon toch ingepland laten?`)) return
     }
     leaveBusyId.value = req.id; error.value = ''; success.value = ''
     try {
         const fn = action === 'approve' ? approveLeave : rejectLeave
-        const res = await fn(req.id)
-        leaveRequests.value = leaveRequests.value.map(r => (r.id === res.data.id ? res.data : r))
-        leavePendingCount.value = leaveRequests.value.filter(r => r.status === 'pending').length
-        success.value = action === 'approve' ? 'Verlof goedgekeurd.' : 'Verlof afgewezen.'
+        const res = await fn(req.id, removeFromShifts ? { remove_from_shifts: true } : {})
+        replaceLeave(res.data)
+        success.value = action === 'approve' ? 'Verlof goedgekeurd.' + removedLabel(res.removed) : 'Verlof afgewezen.'
         setTimeout(() => (success.value = ''), 3000)
         // Het planningsbord toont verlofmarkeringen → herlaad indien geladen.
         if (weekDays.value.length) loadWeek()

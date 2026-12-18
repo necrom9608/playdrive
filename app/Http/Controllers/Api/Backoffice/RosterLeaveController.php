@@ -5,17 +5,29 @@ namespace App\Http\Controllers\Api\Backoffice;
 use App\Http\Controllers\Controller;
 use App\Models\LeaveRequest;
 use App\Models\RosterShift;
+use App\Models\StaffAbsenceDay;
+use App\Models\User;
+use App\Services\RosterService;
 use App\Support\CurrentTenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
- * Beheer van verlofaanvragen in de backoffice. Toont per aanvraag of die
- * samenvalt met shiften waarin de medewerker al is ingepland (conflict), zodat
- * de beoordelaar visueel ziet wanneer goedkeuren niet past.
+ * Verlof in de backoffice:
+ *  - aanvragen uit de staff-app goedkeuren of afwijzen;
+ *  - zelf verlof invoeren, bewerken of intrekken (meteen goedgekeurd).
+ *
+ * Per verlof wordt getoond met welke ingeplande shiften het botst. Bij
+ * goedkeuren/invoeren kan de medewerker meteen uit die shiften gehaald worden
+ * (remove_from_shifts), zodat de plek open komt te staan.
  */
 class RosterLeaveController extends Controller
 {
+    public function __construct(private readonly RosterService $rosters)
+    {
+    }
+
     public function index(Request $request, CurrentTenant $currentTenant): JsonResponse
     {
         abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
@@ -29,20 +41,102 @@ class RosterLeaveController extends Controller
             $query->where('status', $status);
         }
 
-        // Sorteer: open aanvragen eerst, dan op begindatum.
+        // Sorteer: open aanvragen eerst, dan op begindatum (recentste eerst).
         $requests = $query->get()
             ->sortBy([
-                fn (LeaveRequest $r) => $r->status === LeaveRequest::STATUS_PENDING ? 0 : 1,
-                fn (LeaveRequest $r) => $r->start_date?->toDateString(),
+                fn (LeaveRequest $a, LeaveRequest $b) => ($a->status === LeaveRequest::STATUS_PENDING ? 0 : 1) <=> ($b->status === LeaveRequest::STATUS_PENDING ? 0 : 1),
+                fn (LeaveRequest $a, LeaveRequest $b) => $b->start_date?->toDateString() <=> $a->start_date?->toDateString(),
             ])
             ->values();
 
         $pendingCount = $requests->where('status', LeaveRequest::STATUS_PENDING)->count();
 
         return response()->json([
-            'data'          => $requests->map(fn (LeaveRequest $r) => $this->map($r, $tenantId))->all(),
+            'data'          => $requests->map(fn (LeaveRequest $r) => $this->map($r))->all(),
             'pending_count' => $pendingCount,
+            'types'         => $this->types(),
         ]);
+    }
+
+    /** Zelf verlof invoeren voor een medewerker → meteen goedgekeurd. */
+    public function store(Request $request, CurrentTenant $currentTenant): JsonResponse
+    {
+        abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
+        $tenantId = (int) $currentTenant->id();
+
+        $data  = $this->validateLeave($request, $tenantId);
+        $admin = $request->attributes->get('backoffice_user');
+
+        [$leave, $removed] = DB::transaction(function () use ($data, $tenantId, $admin) {
+            $leave = LeaveRequest::query()->create([
+                'tenant_id'   => $tenantId,
+                'user_id'     => (int) $data['user_id'],
+                'start_date'  => $data['start_date'],
+                'end_date'    => $data['end_date'],
+                'type'        => $data['type'],
+                'start_time'  => $data['start_time'] ?? null,
+                'end_time'    => $data['end_time'] ?? null,
+                'reason'      => $data['reason'] ?? null,
+                'status'      => LeaveRequest::STATUS_APPROVED,
+                'source'      => LeaveRequest::SOURCE_BACKOFFICE,
+                'created_by'  => $admin?->id,
+                'reviewed_by' => $admin?->id,
+                'reviewed_at' => now(),
+            ]);
+
+            $removed = ! empty($data['remove_from_shifts'])
+                ? $this->rosters->removeAssignmentsCoveredBy($leave)
+                : 0;
+
+            return [$leave, $removed];
+        });
+
+        return response()->json([
+            'data'    => $this->map($leave->fresh()->load('staff:id,name')),
+            'removed' => $removed,
+        ], 201);
+    }
+
+    /** Verlof bewerken (periode, type, tijden, notitie). Status blijft behouden. */
+    public function update(Request $request, CurrentTenant $currentTenant, LeaveRequest $leave): JsonResponse
+    {
+        abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
+        $tenantId = (int) $currentTenant->id();
+        abort_unless((int) $leave->tenant_id === $tenantId, 404);
+
+        $data = $this->validateLeave($request, $tenantId);
+
+        $removed = DB::transaction(function () use ($leave, $data) {
+            $leave->update([
+                'user_id'    => (int) $data['user_id'],
+                'start_date' => $data['start_date'],
+                'end_date'   => $data['end_date'],
+                'type'       => $data['type'],
+                'start_time' => $data['start_time'] ?? null,
+                'end_time'   => $data['end_time'] ?? null,
+                'reason'     => $data['reason'] ?? null,
+            ]);
+
+            return (! empty($data['remove_from_shifts']) && $leave->status === LeaveRequest::STATUS_APPROVED)
+                ? $this->rosters->removeAssignmentsCoveredBy($leave->fresh())
+                : 0;
+        });
+
+        return response()->json([
+            'data'    => $this->map($leave->fresh()->load('staff:id,name')),
+            'removed' => $removed,
+        ]);
+    }
+
+    /** Verlof intrekken (status cancelled). Shiften worden niet automatisch teruggezet. */
+    public function destroy(CurrentTenant $currentTenant, LeaveRequest $leave): JsonResponse
+    {
+        abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
+        abort_unless((int) $leave->tenant_id === (int) $currentTenant->id(), 404);
+
+        $leave->update(['status' => LeaveRequest::STATUS_CANCELLED]);
+
+        return response()->json(['data' => $this->map($leave->fresh()->load('staff:id,name'))]);
     }
 
     public function approve(Request $request, CurrentTenant $currentTenant, LeaveRequest $leave): JsonResponse
@@ -62,73 +156,97 @@ class RosterLeaveController extends Controller
         abort_unless((int) $leave->tenant_id === $tenantId, 404);
 
         $data = $request->validate([
-            'review_note' => ['nullable', 'string', 'max:500'],
+            'review_note'        => ['nullable', 'string', 'max:500'],
+            'remove_from_shifts' => ['nullable', 'boolean'],
         ]);
 
         $admin = $request->attributes->get('backoffice_user');
 
-        $leave->update([
-            'status'      => $status,
-            'reviewed_by' => $admin?->id,
-            'reviewed_at' => now(),
-            'review_note' => $data['review_note'] ?? null,
+        $removed = DB::transaction(function () use ($leave, $status, $admin, $data) {
+            $leave->update([
+                'status'      => $status,
+                'reviewed_by' => $admin?->id,
+                'reviewed_at' => now(),
+                'review_note' => $data['review_note'] ?? null,
+            ]);
+
+            return ($status === LeaveRequest::STATUS_APPROVED && ! empty($data['remove_from_shifts']))
+                ? $this->rosters->removeAssignmentsCoveredBy($leave)
+                : 0;
+        });
+
+        return response()->json([
+            'data'    => $this->map($leave->fresh()->load('staff:id,name')),
+            'removed' => $removed,
+        ]);
+    }
+
+    private function validateLeave(Request $request, int $tenantId): array
+    {
+        $data = $request->validate([
+            'user_id'            => ['required', 'integer'],
+            'start_date'         => ['required', 'date'],
+            'end_date'           => ['required', 'date', 'after_or_equal:start_date'],
+            'type'               => ['required', 'string', 'in:' . implode(',', array_keys(StaffAbsenceDay::CODES))],
+            'start_time'         => ['nullable', 'date_format:H:i', 'required_with:end_time'],
+            'end_time'           => ['nullable', 'date_format:H:i', 'required_with:start_time'],
+            'reason'             => ['nullable', 'string', 'max:500'],
+            'remove_from_shifts' => ['nullable', 'boolean'],
         ]);
 
-        return response()->json(['data' => $this->map($leave->fresh()->load('staff:id,name'), $tenantId)]);
+        $ok = User::query()->where('id', (int) $data['user_id'])->where('tenant_id', $tenantId)->exists();
+        abort_unless($ok, 422, 'Medewerker hoort niet bij deze tenant.');
+
+        return $data;
     }
 
-    private function map(LeaveRequest $r, int $tenantId): array
+    private function types(): array
     {
-        $start = $r->start_date?->toDateString();
-        $end   = $r->end_date?->toDateString();
-
-        $conflicts = $this->conflicts($tenantId, (int) $r->user_id, $start, $end);
-
-        return [
-            'id'            => $r->id,
-            'user_id'       => $r->user_id,
-            'staff_name'    => $r->staff?->name ?? ('#' . $r->user_id),
-            'start_date'    => $start,
-            'end_date'      => $end,
-            'period_label'  => $this->periodLabel($r),
-            'days'          => ($r->start_date && $r->end_date)
-                ? $r->start_date->diffInDays($r->end_date) + 1
-                : 1,
-            'reason'        => $r->reason,
-            'status'        => $r->status,
-            'status_label'  => $this->statusLabel($r->status),
-            'review_note'   => $r->review_note,
-            'reviewed_at_label' => $r->reviewed_at?->locale('nl_BE')->isoFormat('D MMM YYYY HH:mm'),
-            'conflicts'     => $conflicts,
-            'conflict_count' => count($conflicts),
-        ];
+        return collect(StaffAbsenceDay::CODES)
+            ->map(fn ($v, $code) => ['code' => $code, 'label' => $v['label'], 'color' => $v['color']])
+            ->values()
+            ->all();
     }
 
-    /** Shiften in de periode waarin deze medewerker is toegewezen. */
-    private function conflicts(int $tenantId, int $userId, ?string $start, ?string $end): array
+    private function map(LeaveRequest $r): array
     {
-        if (! $start || ! $end) {
-            return [];
-        }
-
-        return RosterShift::query()
-            ->with('role:id,name')
-            ->where('tenant_id', $tenantId)
-            ->whereBetween('date', [$start, $end])
-            ->whereHas('assignments', fn ($q) => $q->where('user_id', $userId))
-            ->orderBy('date')
-            ->orderBy('starts_at')
-            ->get()
+        $conflicts = $this->rosters->shiftsCoveredBy($r)
             ->map(fn (RosterShift $s) => [
-                'id'        => $s->id,
-                'date'      => $s->date?->toDateString(),
+                'id'         => $s->id,
+                'date'       => $s->date?->toDateString(),
                 'date_label' => $s->date
                     ? ucfirst($s->date->locale('nl_BE')->isoFormat('ddd D MMM'))
                     : null,
                 'time_label' => substr((string) $s->starts_at, 0, 5) . '–' . substr((string) $s->ends_at, 0, 5),
-                'role_name' => $s->role?->name,
+                'role_name'  => $s->role?->name,
             ])
             ->all();
+
+        return [
+            'id'                => $r->id,
+            'user_id'           => $r->user_id,
+            'staff_name'        => $r->staff?->name ?? ('#' . $r->user_id),
+            'start_date'        => $r->start_date?->toDateString(),
+            'end_date'          => $r->end_date?->toDateString(),
+            'start_time'        => $r->start_time ? substr((string) $r->start_time, 0, 5) : null,
+            'end_time'          => $r->end_time ? substr((string) $r->end_time, 0, 5) : null,
+            'time_label'        => $r->timeLabel(),
+            'type'              => $r->type,
+            'type_label'        => $r->typeLabel(),
+            'type_color'        => StaffAbsenceDay::CODES[$r->type]['color'] ?? '#64748b',
+            'period_label'      => $this->periodLabel($r),
+            'days'              => ($r->start_date && $r->end_date)
+                ? $r->start_date->diffInDays($r->end_date) + 1
+                : 1,
+            'reason'            => $r->reason,
+            'status'            => $r->status,
+            'status_label'      => $this->statusLabel($r->status),
+            'source'            => $r->source,
+            'review_note'       => $r->review_note,
+            'reviewed_at_label' => $r->reviewed_at?->locale('nl_BE')->isoFormat('D MMM YYYY HH:mm'),
+            'conflicts'         => $conflicts,
+            'conflict_count'    => count($conflicts),
+        ];
     }
 
     private function periodLabel(LeaveRequest $r): string

@@ -171,13 +171,17 @@ class RosterController extends Controller
 
         $data = $request->validate([
             'week_start' => ['required', 'date'],
+            'weeks'      => ['nullable', 'integer', 'min:1', 'max:12'],
         ]);
 
         $weekStart = $this->rosters->weekStart($data['week_start']);
-        $created   = $this->rosters->generateWeek($currentTenant->tenant, $weekStart);
+        $stats     = $this->rosters->generateWeeks($currentTenant->tenant, $weekStart, (int) ($data['weeks'] ?? 1));
 
         $week = $this->buildWeek($currentTenant, $data['week_start']);
-        $week['created'] = $created;
+        $week['created']          = $stats['created'];
+        $week['weeks']            = $stats['weeks'];
+        $week['closed_days']      = $stats['closed_days'];
+        $week['skipped_defaults'] = $stats['skipped_defaults'];
 
         return response()->json($week);
     }
@@ -310,9 +314,15 @@ class RosterController extends Controller
         $staffNames = $this->staffNames($tenant->id);
         $shifts     = $this->rosters->weekShifts($tenant->id, $weekStart);
 
+        $opening = $this->rosters->openingForDates($tenant, $dates);
+
         $days = [];
         foreach ($dates as $d) {
-            $days[] = ['date' => $d, 'season_key' => $seasonOf[$d] ?? 'regular'];
+            $days[] = [
+                'date'       => $d,
+                'season_key' => $seasonOf[$d] ?? 'regular',
+                'opening'    => $opening[$d] ?? null,
+            ];
         }
 
         // Goedgekeurd/aangevraagd verlof dat met deze week overlapt → voor de
@@ -329,6 +339,10 @@ class RosterController extends Controller
                 'user_id'    => $l->user_id,
                 'start_date' => $l->start_date?->toDateString(),
                 'end_date'   => $l->end_date?->toDateString(),
+                'start_time' => $l->start_time ? substr((string) $l->start_time, 0, 5) : null,
+                'end_time'   => $l->end_time ? substr((string) $l->end_time, 0, 5) : null,
+                'type'       => $l->type,
+                'type_label' => $l->typeLabel(),
                 'status'     => $l->status,
             ])
             ->values()

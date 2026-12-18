@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Domain\Display\OpeningHoursToday;
+use App\Models\LeaveRequest;
+use App\Models\OpeningException;
 use App\Models\RegionSeason;
 use App\Models\RosterAssignment;
 use App\Models\RosterShift;
@@ -25,6 +28,12 @@ use Illuminate\Support\Facades\DB;
  *
  * Genereren raakt enkel dagen aan die nog géén shift hebben → weekaanpassingen
  * blijven behouden. resetWeek() wist de week en rolt opnieuw uit.
+ *
+ * Bij genereren:
+ *  - dagen met een openingsuren-uitzondering "gesloten" (feestdag, Kerst, ...)
+ *    krijgen geen shiften;
+ *  - standaard-invullers met goedgekeurd verlof op dat moment worden niet
+ *    ingezet (de plek blijft open).
  */
 class RosterService
 {
@@ -128,8 +137,40 @@ class RosterService
      */
     public function generateWeek(Tenant $tenant, CarbonImmutable $weekStart): int
     {
+        return $this->generateWeekDetailed($tenant, $weekStart)['created'];
+    }
+
+    /**
+     * Genereert $weeks weken vanaf $weekStart. Geeft opgetelde statistieken
+     * terug (zie generateWeekDetailed) plus het aantal behandelde weken.
+     */
+    public function generateWeeks(Tenant $tenant, CarbonImmutable $weekStart, int $weeks): array
+    {
+        $total = ['created' => 0, 'closed_days' => [], 'skipped_defaults' => 0, 'weeks' => 0];
+
+        for ($i = 0; $i < max(1, $weeks); $i++) {
+            $res = $this->generateWeekDetailed($tenant, $weekStart->addWeeks($i));
+            $total['created']          += $res['created'];
+            $total['skipped_defaults'] += $res['skipped_defaults'];
+            $total['closed_days']       = array_merge($total['closed_days'], $res['closed_days']);
+            $total['weeks']++;
+        }
+
+        return $total;
+    }
+
+    /**
+     * Zoals generateWeek, maar met details:
+     *  - created          : aantal aangemaakte shiften
+     *  - closed_days      : [['date' => Y-m-d, 'label' => ?string]] overgeslagen omdat gesloten
+     *  - skipped_defaults : aantal standaard-invullers niet ingezet wegens verlof
+     */
+    public function generateWeekDetailed(Tenant $tenant, CarbonImmutable $weekStart): array
+    {
         $dates    = $this->weekDates($weekStart);
         $seasonOf = $this->seasonMap($dates, $tenant->region_code);
+        $closed   = $this->closedDates($tenant->id, $dates);
+        $leaves   = $this->approvedLeaves($tenant->id, $dates[0], $dates[6]);
 
         // Slots van deze tenant, geïndexeerd op season_key + weekdag.
         $slots = RosterSlot::query()
@@ -154,8 +195,10 @@ class RosterService
             ->unique()
             ->flip();
 
-        return DB::transaction(function () use ($dates, $seasonOf, $slots, $defaults, $existingDates, $tenant) {
+        return DB::transaction(function () use ($dates, $seasonOf, $slots, $defaults, $existingDates, $tenant, $closed, $leaves) {
             $created = 0;
+            $skipped = 0;
+            $closedDays = [];
 
             foreach ($dates as $date) {
                 if ($existingDates->has($date)) {
@@ -167,6 +210,12 @@ class RosterService
                 $daySlots  = $slots->get($seasonKey . '|' . $weekday);
 
                 if (!$daySlots) {
+                    continue;
+                }
+
+                // Gesloten volgens een openingsuren-uitzondering → geen shiften.
+                if (array_key_exists($date, $closed)) {
+                    $closedDays[] = ['date' => $date, 'label' => $closed[$date]];
                     continue;
                 }
 
@@ -188,8 +237,16 @@ class RosterService
                     ]);
                     $created++;
 
-                    // Standaard-invullers automatisch toewijzen.
+                    // Standaard-invullers automatisch toewijzen, tenzij met verlof.
                     foreach (($defaults->get($slot->id) ?? collect()) as $def) {
+                        $onLeave = ($leaves->get($def->user_id) ?? collect())
+                            ->contains(fn (LeaveRequest $l) => $l->coversShift($date, $slot->starts_at, $slot->ends_at));
+
+                        if ($onLeave) {
+                            $skipped++;
+                            continue;
+                        }
+
                         RosterAssignment::query()->create([
                             'tenant_id' => $tenant->id,
                             'shift_id'  => $shift->id,
@@ -200,8 +257,93 @@ class RosterService
                 }
             }
 
-            return $created;
+            return ['created' => $created, 'closed_days' => $closedDays, 'skipped_defaults' => $skipped];
         });
+    }
+
+    // ==================================================================
+    //  Openingsuren & verlof
+    // ==================================================================
+
+    /** [datum => label] van de datums die via een uitzondering gesloten zijn. */
+    public function closedDates(int $tenantId, array $dates): array
+    {
+        return OpeningException::query()
+            ->where('tenant_id', $tenantId)
+            ->whereIn('date', $dates)
+            ->where('is_open', false)
+            ->get()
+            ->mapWithKeys(fn (OpeningException $e) => [
+                CarbonImmutable::parse($e->date)->toDateString() => $e->label ?: null,
+            ])
+            ->all();
+    }
+
+    /** Openingsuren per datum: [datum => ['is_open', 'from', 'until', 'label']]. */
+    public function openingForDates(Tenant $tenant, array $dates): array
+    {
+        $resolver = new OpeningHoursToday($tenant);
+        $out = [];
+        foreach ($dates as $d) {
+            $info = $resolver->forDate(CarbonImmutable::parse($d));
+            $out[$d] = [
+                'is_open' => (bool) $info['is_open'],
+                'from'    => $info['from'],
+                'until'   => $info['until'],
+                'label'   => $info['label'],
+            ];
+        }
+
+        return $out;
+    }
+
+    /** Goedgekeurd verlof dat de periode raakt, gegroepeerd per user_id. */
+    public function approvedLeaves(int $tenantId, string $from, string $until): Collection
+    {
+        return LeaveRequest::query()
+            ->where('tenant_id', $tenantId)
+            ->where('status', LeaveRequest::STATUS_APPROVED)
+            ->whereDate('start_date', '<=', $until)
+            ->whereDate('end_date', '>=', $from)
+            ->get()
+            ->groupBy('user_id');
+    }
+
+    /** Ingeplande shiften van de medewerker die door dit verlof gedekt worden. */
+    public function shiftsCoveredBy(LeaveRequest $leave): Collection
+    {
+        $start = $leave->start_date?->toDateString();
+        $end   = $leave->end_date?->toDateString();
+        if (! $start || ! $end) {
+            return collect();
+        }
+
+        return RosterShift::query()
+            ->with('role:id,name')
+            ->where('tenant_id', $leave->tenant_id)
+            ->whereBetween('date', [$start, $end])
+            ->whereHas('assignments', fn ($q) => $q->where('user_id', $leave->user_id))
+            ->orderBy('date')
+            ->orderBy('starts_at')
+            ->get()
+            ->filter(fn (RosterShift $s) => $leave->coversShift(
+                $s->date->toDateString(), (string) $s->starts_at, (string) $s->ends_at
+            ))
+            ->values();
+    }
+
+    /** Haalt de medewerker uit alle shiften die het verlof dekt. Geeft het aantal terug. */
+    public function removeAssignmentsCoveredBy(LeaveRequest $leave): int
+    {
+        $shiftIds = $this->shiftsCoveredBy($leave)->pluck('id');
+        if ($shiftIds->isEmpty()) {
+            return 0;
+        }
+
+        return RosterAssignment::query()
+            ->whereIn('shift_id', $shiftIds)
+            ->where('user_id', $leave->user_id)
+            ->delete();
     }
 
     /** Wist de week (shiften + toewijzingen) en rolt opnieuw uit. */

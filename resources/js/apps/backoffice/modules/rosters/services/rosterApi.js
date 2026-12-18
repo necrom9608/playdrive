@@ -44,8 +44,8 @@ export function fetchWeek(weekStart) {
     const params = new URLSearchParams({ week_start: weekStart })
     return apiFetch(`${BASE}/rosters/week?${params.toString()}`)
 }
-export function generateWeek(weekStart) {
-    return apiFetch(`${BASE}/rosters/week/generate`, { method: 'POST', body: JSON.stringify({ week_start: weekStart }) })
+export function generateWeek(weekStart, weeks = 1) {
+    return apiFetch(`${BASE}/rosters/week/generate`, { method: 'POST', body: JSON.stringify({ week_start: weekStart, weeks }) })
 }
 export function resetWeek(weekStart) {
     return apiFetch(`${BASE}/rosters/week/reset`, { method: 'POST', body: JSON.stringify({ week_start: weekStart }) })
@@ -81,4 +81,13 @@ export function approveLeave(id, payload = {}) {
 }
 export function rejectLeave(id, payload = {}) {
     return apiFetch(`${BASE}/roster-leave/${id}/reject`, { method: 'POST', body: JSON.stringify(payload) })
+}
+export function createLeave(payload) {
+    return apiFetch(`${BASE}/roster-leave`, { method: 'POST', body: JSON.stringify(payload) })
+}
+export function updateLeave(id, payload) {
+    return apiFetch(`${BASE}/roster-leave/${id}`, { method: 'PUT', body: JSON.stringify(payload) })
+}
+export function cancelLeave(id) {
+    return apiFetch(`${BASE}/roster-leave/${id}`, { method: 'DELETE' })
 }
