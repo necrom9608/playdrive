@@ -13,6 +13,7 @@ use App\Models\TenantMembership;
 use App\Support\CurrentTenant;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -142,6 +143,35 @@ class MemberController extends Controller
             return response()->json(['message' => 'Dit familieabonnement heeft nog gezinsleden. Haal die eerst uit het gezin.'], 422);
         }
 
+        // RFID: spaties/enter van de scanner weg, en dubbel gebruik netjes melden
+        // i.p.v. een databasefout (unieke sleutel per tenant) → "Server Error".
+        if (array_key_exists('rfid_uid', $data)) {
+            $data['rfid_uid'] = trim((string) ($data['rfid_uid'] ?? '')) ?: null;
+
+            if ($data['rfid_uid'] !== null) {
+                $conflict = $this->rfidConflict($currentTenant, $tenantMembership, $data['rfid_uid'], $actorId);
+                if ($conflict !== null) {
+                    return response()->json(['message' => $conflict, 'errors' => ['rfid_uid' => [$conflict]]], 422);
+                }
+            }
+        }
+
+        try {
+            $this->saveMembershipUpdate($tenantMembership, $data, $currentTenant, $actorId);
+        } catch (QueryException $e) {
+            if ($this->isUniqueViolation($e) && array_key_exists('rfid_uid', $data)) {
+                report($e);
+                $message = sprintf('RFID-kaart %s is al in gebruik. Kies een andere kaart of haal ze eerst weg bij de huidige houder.', $data['rfid_uid'] ?? '');
+                return response()->json(['message' => $message, 'errors' => ['rfid_uid' => [$message]]], 422);
+            }
+            throw $e;
+        }
+
+        return response()->json(['data' => $this->loadMembership($tenantMembership->fresh(), $currentTenant, $today)]);
+    }
+
+    private function saveMembershipUpdate(TenantMembership $tenantMembership, array $data, CurrentTenant $currentTenant, ?int $actorId): void
+    {
         DB::transaction(function () use ($tenantMembership, $data, $currentTenant, $actorId) {
             $fill = [];
             if (array_key_exists('membership_type', $data))      $fill['membership_type']      = $data['membership_type'] ?? $tenantMembership->membership_type;
@@ -164,8 +194,74 @@ class MemberController extends Controller
             // hoofd van een gezin: geldigheid doorzetten naar de gezinsleden
             app(FamilyMembershipService::class)->syncValidity($tenantMembership->fresh());
         });
+    }
 
-        return response()->json(['data' => $this->loadMembership($tenantMembership->fresh(), $currentTenant, $today)]);
+    /**
+     * Controleert of een RFID-UID al bij een ander lid of een andere kaart hoort.
+     * Geeft een foutboodschap terug, of null als de UID vrij is (of vrijgemaakt).
+     * Oude member-kaarten die niet meer in omloop zijn (geblokkeerd/ingetrokken/
+     * teruggegeven, of waarvan het abonnement niet meer bestaat) geven hun UID vrij.
+     */
+    private function rfidConflict(CurrentTenant $currentTenant, TenantMembership $membership, string $uid, ?int $actorId): ?string
+    {
+        $otherMembership = TenantMembership::query()
+            ->where('tenant_id', $currentTenant->id())
+            ->where('rfid_uid', $uid)
+            ->where('id', '!=', $membership->id)
+            ->first();
+
+        if ($otherMembership) {
+            $name = trim((string) $otherMembership->full_name) ?: 'onbekend';
+            return sprintf('RFID-kaart %s is al gekoppeld aan lid #%d (%s). Haal de kaart daar eerst weg.', $uid, $otherMembership->id, $name);
+        }
+
+        $cards = PhysicalCard::query()
+            ->where('tenant_id', $currentTenant->id())
+            ->where('rfid_uid', $uid)
+            ->get();
+
+        foreach ($cards as $card) {
+            $isMemberCard = $card->card_type === PhysicalCard::TYPE_MEMBER && $card->holder_type === PhysicalCard::TYPE_MEMBER;
+
+            // eigen kaart van dit lid: syncCard() werkt die bij
+            if ($isMemberCard && (int) $card->holder_id === (int) $membership->id) {
+                continue;
+            }
+
+            $holderGone = $isMemberCard && ! TenantMembership::query()->whereKey($card->holder_id)->exists();
+            $outOfUse   = in_array($card->status, [PhysicalCard::STATUS_BLOCKED, PhysicalCard::STATUS_RETIRED, PhysicalCard::STATUS_RETURNED], true);
+
+            if ($isMemberCard && ($holderGone || $outOfUse)) {
+                // oude kaart: UID vrijgeven zodat de fysieke kaart herbruikt kan worden
+                $card->forceFill([
+                    'rfid_uid'   => sprintf('OLD-%d-%s', $card->id, $uid),
+                    'status'     => $holderGone ? PhysicalCard::STATUS_RETIRED : $card->status,
+                    'updated_by' => $actorId,
+                ])->save();
+                continue;
+            }
+
+            $what = match ($card->card_type) {
+                PhysicalCard::TYPE_VOUCHER => 'een cadeaubon-kaart',
+                PhysicalCard::TYPE_STAFF   => 'een personeelskaart',
+                default                    => 'een andere ledenkaart',
+            };
+            $label = $card->label ?: ('kaart #' . $card->id);
+
+            return sprintf('RFID-kaart %s is al in gebruik als %s (%s). Gebruik een andere kaart of pas die kaart eerst aan.', $uid, $what, $label);
+        }
+
+        return null;
+    }
+
+    private function isUniqueViolation(QueryException $e): bool
+    {
+        $sqlState = $e->errorInfo[0] ?? $e->getCode();
+        $driverCode = (int) ($e->errorInfo[1] ?? 0);
+
+        return $driverCode === 1062                                   // MySQL/MariaDB duplicate entry
+            || $sqlState === '23505'                                 // PostgreSQL
+            || str_contains($e->getMessage(), 'UNIQUE constraint');  // SQLite
     }
 
     public function renew(CurrentTenant $currentTenant, TenantMembership $tenantMembership): JsonResponse
@@ -560,6 +656,8 @@ class MemberController extends Controller
             ->where('card_type', PhysicalCard::TYPE_MEMBER)
             ->where('holder_type', PhysicalCard::TYPE_MEMBER)
             ->where('holder_id', $m->id)
+            // heeft dit lid al een (oudere) kaart met deze UID, werk dan die bij
+            ->when($m->rfid_uid, fn ($q) => $q->orderByRaw('rfid_uid = ? desc', [$m->rfid_uid]))
             ->latest('id')
             ->first();
 
