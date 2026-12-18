@@ -312,6 +312,121 @@ class RosterController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    // ------------------------------------------------------------------
+    //  Slepen op het weekbord
+    // ------------------------------------------------------------------
+
+    /**
+     * Blok naar een andere dag slepen. copy=true maakt een kopie (met dezelfde
+     * personen) i.p.v. te verplaatsen.
+     */
+    public function moveShift(Request $request, CurrentTenant $currentTenant, RosterShift $shift): JsonResponse
+    {
+        abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
+        abort_unless((int) $shift->tenant_id === (int) $currentTenant->id(), 404);
+        $tenantId = $currentTenant->id();
+
+        $data = $request->validate([
+            'date' => ['required', 'date'],
+            'copy' => ['nullable', 'boolean'],
+        ]);
+
+        $result = DB::transaction(function () use ($shift, $data, $tenantId) {
+            if (empty($data['copy'])) {
+                $shift->update(['date' => $data['date']]);
+
+                return $shift;
+            }
+
+            $copy = $shift->replicate(['created_at', 'updated_at']);
+            $copy->date      = $data['date'];
+            $copy->slot_id   = null;
+            $copy->source    = RosterShift::SOURCE_MANUAL;
+            $copy->save();
+
+            foreach ($shift->assignments as $a) {
+                RosterAssignment::query()->create([
+                    'tenant_id' => $tenantId,
+                    'shift_id'  => $copy->id,
+                    'user_id'   => $a->user_id,
+                    'source'    => RosterAssignment::SOURCE_MANUAL,
+                ]);
+            }
+
+            return $copy;
+        });
+
+        return response()->json([
+            'shift' => $this->mapShift($result->fresh()->load('assignments'), $this->staffNames($tenantId)),
+        ]);
+    }
+
+    /**
+     * Persoon naar een ander blok slepen. copy=true laat de persoon ook in het
+     * oorspronkelijke blok staan.
+     */
+    public function moveAssignment(Request $request, CurrentTenant $currentTenant, RosterAssignment $assignment): JsonResponse
+    {
+        abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
+        abort_unless((int) $assignment->tenant_id === (int) $currentTenant->id(), 404);
+        $tenantId = $currentTenant->id();
+
+        $data = $request->validate([
+            'shift_id' => ['required', 'integer'],
+            'copy'     => ['nullable', 'boolean'],
+        ]);
+
+        $target = RosterShift::query()
+            ->where('id', (int) $data['shift_id'])
+            ->where('tenant_id', $tenantId)
+            ->first();
+        abort_unless($target, 422, 'Doelblok niet gevonden.');
+
+        if ((int) $target->id === (int) $assignment->shift_id) {
+            return response()->json(['ok' => true, 'assignment_id' => $assignment->id, 'created' => false]);
+        }
+
+        $new = DB::transaction(function () use ($assignment, $target, $tenantId, $data) {
+            $new = RosterAssignment::query()->firstOrCreate(
+                ['shift_id' => $target->id, 'user_id' => $assignment->user_id],
+                ['tenant_id' => $tenantId, 'source' => RosterAssignment::SOURCE_MANUAL],
+            );
+
+            if (empty($data['copy'])) {
+                $assignment->delete();
+            }
+
+            return $new;
+        });
+
+        // created=false: de persoon stond al in het doelblok (nodig om correct ongedaan te maken).
+        return response()->json(['ok' => true, 'assignment_id' => $new->id, 'created' => $new->wasRecentlyCreated]);
+    }
+
+    /** Ander persoon op dezelfde plek in het blok zetten (personenweergave). */
+    public function reassign(Request $request, CurrentTenant $currentTenant, RosterAssignment $assignment): JsonResponse
+    {
+        abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
+        abort_unless((int) $assignment->tenant_id === (int) $currentTenant->id(), 404);
+        $tenantId = $currentTenant->id();
+
+        $data = $request->validate([
+            'user_id' => ['required', 'integer'],
+        ]);
+        $this->assertStaffInTenant($data['user_id'], $tenantId);
+
+        $taken = RosterAssignment::query()
+            ->where('shift_id', $assignment->shift_id)
+            ->where('user_id', (int) $data['user_id'])
+            ->where('id', '!=', $assignment->id)
+            ->exists();
+        abort_if($taken, 422, 'Deze persoon staat al in dat blok.');
+
+        $assignment->update(['user_id' => (int) $data['user_id'], 'source' => RosterAssignment::SOURCE_MANUAL]);
+
+        return response()->json(['ok' => true]);
+    }
+
     // ==================================================================
     //  Helpers
     // ==================================================================

@@ -135,6 +135,19 @@
                 </div>
                 <span class="text-sm font-medium text-white">{{ weekRangeLabel }}</span>
 
+                <div class="flex gap-1 rounded-xl border border-slate-800 bg-slate-900 p-1">
+                    <button type="button" class="rounded-lg px-3 py-1.5 text-xs font-medium transition" :class="weekView === 'day' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'" @click="weekView = 'day'">Per dag</button>
+                    <button type="button" class="rounded-lg px-3 py-1.5 text-xs font-medium transition" :class="weekView === 'person' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'" @click="weekView = 'person'">Per medewerker</button>
+                </div>
+
+                <button
+                    type="button"
+                    :disabled="!undoStack.length || undoBusy"
+                    class="rounded-xl border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800 disabled:opacity-40"
+                    :title="undoStack.length ? 'Ongedaan maken: ' + undoStack[undoStack.length - 1].label + ' (Ctrl+Z)' : 'Niets om ongedaan te maken'"
+                    @click="doUndo"
+                >↶ Ongedaan maken<span v-if="undoStack.length"> ({{ undoStack.length }})</span></button>
+
                 <div class="ml-auto flex flex-wrap gap-2">
                     <select v-model.number="generateWeeks" :disabled="weekBusy" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-sky-500" title="Hoeveel weken vanaf deze week inplannen">
                         <option :value="1">Deze week</option>
@@ -150,8 +163,39 @@
 
             <div v-if="weekLoading" class="py-8 text-center text-sm text-slate-400">Laden...</div>
 
-            <div v-else class="grid gap-3 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-7">
-                <section v-for="day in weekDays" :key="day.date" class="rounded-2xl border p-3" :class="day.opening && !day.opening.is_open ? 'border-slate-800/60 bg-slate-900/30' : 'border-slate-800 bg-slate-900/70'">
+            <div v-else-if="weekView === 'day'" class="flex items-start gap-3">
+            <!-- Zijbalk: medewerkers om op een blok te slepen -->
+            <aside class="sticky top-4 hidden w-52 shrink-0 rounded-2xl border border-slate-800 bg-slate-900/70 p-3 lg:block">
+                <div class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Medewerkers</div>
+                <p class="mb-2 text-[11px] text-slate-500">Sleep een naam op een blok.</p>
+                <div class="space-y-1">
+                    <div
+                        v-for="p in sidebarStaff"
+                        :key="p.id"
+                        draggable="true"
+                        class="flex cursor-grab items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-2 py-1.5 text-xs transition hover:border-slate-600 active:cursor-grabbing"
+                        @dragstart="onDragStart($event, { type: 'staff', userId: p.id })"
+                        @dragend="onDragEnd"
+                    >
+                        <span class="truncate text-slate-200">{{ p.name }}</span>
+                        <span class="ml-2 shrink-0 text-[10px]" :class="p.minutes ? 'text-slate-300' : 'text-slate-600'">{{ p.minutes ? hoursLabel(p.minutes) : '–' }}</span>
+                    </div>
+                </div>
+            </aside>
+
+            <div class="grid min-w-0 flex-1 gap-3 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-7">
+                <section
+                    v-for="day in weekDays"
+                    :key="day.date"
+                    class="rounded-2xl border p-3 transition"
+                    :class="[
+                        day.opening && !day.opening.is_open ? 'border-slate-800/60 bg-slate-900/30' : 'border-slate-800 bg-slate-900/70',
+                        dropTarget === 'day:' + day.date ? 'ring-2 ring-sky-500/70' : '',
+                    ]"
+                    @dragover="onDayDragOver($event, day.date)"
+                    @dragleave="onDragLeave($event, 'day:' + day.date)"
+                    @drop="onDayDrop($event, day.date)"
+                >
                     <div class="mb-2 flex items-baseline justify-between">
                         <div>
                             <div class="text-sm font-semibold" :class="isToday(day.date) ? 'text-sky-300' : 'text-white'">{{ weekdayLabel(day.date) }}</div>
@@ -184,13 +228,25 @@
                     </div>
 
                     <div class="space-y-2">
-                        <button
+                        <div
                             v-for="shift in shiftsForDay(day.date)"
                             :key="shift.id"
-                            type="button"
-                            class="block w-full rounded-xl border px-2.5 py-2 text-left transition hover:brightness-110"
+                            role="button"
+                            tabindex="0"
+                            draggable="true"
+                            class="block w-full cursor-pointer rounded-xl border px-2.5 py-2 text-left transition hover:brightness-110"
+                            :class="[
+                                dropTarget === 'shift:' + shift.id ? 'ring-2 ring-sky-400' : '',
+                                dragging?.type === 'shift' && dragging.shiftId === shift.id ? 'opacity-50' : '',
+                            ]"
                             :style="shiftStyle(shift)"
                             @click="openEditShift(day.date, shift)"
+                            @keydown.enter="openEditShift(day.date, shift)"
+                            @dragstart="onDragStart($event, { type: 'shift', shiftId: shift.id })"
+                            @dragend="onDragEnd"
+                            @dragover="onShiftDragOver($event, shift)"
+                            @dragleave="onDragLeave($event, 'shift:' + shift.id)"
+                            @drop="onShiftDrop($event, shift, day.date)"
                         >
                             <div class="flex items-center gap-1.5">
                                 <span class="text-xs font-semibold text-white">{{ shift.starts_at }}–{{ shift.ends_at }}</span>
@@ -201,7 +257,10 @@
                                 <span
                                     v-for="a in shift.assignments"
                                     :key="a.id"
-                                    class="rounded px-1.5 py-0.5 text-[10px]"
+                                    draggable="true"
+                                    class="cursor-grab rounded px-1.5 py-0.5 text-[10px] active:cursor-grabbing"
+                                    @dragstart.stop="onDragStart($event, { type: 'assignment', assignmentId: a.id, userId: a.user_id, fromShiftId: shift.id })"
+                                    @dragend="onDragEnd"
                                     :class="userHasLeave(a.user_id, day.date, shift)
                                         ? 'bg-rose-500/25 text-rose-200 ring-1 ring-rose-400/50 line-through'
                                         : 'bg-slate-950/60 text-slate-200'"
@@ -209,15 +268,84 @@
                                 >{{ a.name }}</span>
                             </div>
                             <div v-if="shift.note" class="mt-1 truncate text-[10px] italic text-amber-300/80">{{ shift.note }}</div>
-                        </button>
+                        </div>
 
                         <button type="button" class="w-full rounded-xl border border-dashed border-slate-700 px-2 py-1.5 text-xs text-slate-500 transition hover:border-slate-500 hover:text-slate-300" @click="openNewShift(day.date)">+ blok</button>
                     </div>
                 </section>
             </div>
+            </div>
+
+            <!-- ── Personenweergave: rijen = medewerkers, kolommen = dagen ── -->
+            <div v-else class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/70">
+                <table class="w-full min-w-[960px] table-fixed border-collapse text-left">
+                    <thead>
+                        <tr class="border-b border-slate-800">
+                            <th class="w-44 px-3 py-2 text-xs font-semibold text-slate-400">Medewerker</th>
+                            <th v-for="day in weekDays" :key="day.date" class="px-2 py-2 align-top">
+                                <div class="text-xs font-semibold" :class="isToday(day.date) ? 'text-sky-300' : 'text-white'">{{ weekdayLabel(day.date) }} <span class="font-normal text-slate-500">{{ dayMonth(day.date) }}</span></div>
+                                <div v-if="day.opening" class="text-[10px] font-normal" :class="day.opening.is_open ? 'text-emerald-300' : 'text-slate-500'">
+                                    {{ day.opening.is_open ? `${day.opening.from}–${day.opening.until}` : 'Gesloten' }}
+                                </div>
+                                <div v-if="coverageGaps(day).length" class="text-[10px] font-normal text-amber-300" :title="'Geen bezetting: ' + coverageGaps(day).join(', ')">⚠ gat in bezetting</div>
+                            </th>
+                            <th class="w-16 px-2 py-2 text-right text-xs font-semibold text-slate-400">Week</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="row in personRows" :key="row.id" class="border-b border-slate-800/70 last:border-0">
+                            <td class="px-3 py-2 align-top text-sm text-slate-200">
+                                <span :class="row.is_active ? '' : 'text-slate-500'">{{ row.name }}</span>
+                            </td>
+                            <td
+                                v-for="day in weekDays"
+                                :key="day.date"
+                                class="group px-1.5 py-1.5 align-top transition"
+                                :class="[
+                                    day.opening && !day.opening.is_open ? 'bg-slate-950/30' : '',
+                                    dropTarget === `cell:${row.id}:${day.date}` ? 'bg-sky-500/15 ring-1 ring-inset ring-sky-500/60' : '',
+                                ]"
+                                @dragover="onCellDragOver($event, row.id, day.date)"
+                                @dragleave="onDragLeave($event, `cell:${row.id}:${day.date}`)"
+                                @drop="onCellDrop($event, row.id, day.date)"
+                            >
+                                <div
+                                    v-for="l in row.leaves[day.date] || []"
+                                    :key="l.key"
+                                    class="mb-1 rounded px-1.5 py-0.5 text-[10px]"
+                                    :class="l.status === 'approved' ? 'bg-rose-500/15 text-rose-200' : 'border border-dashed border-amber-400/50 text-amber-200'"
+                                >{{ l.type_label }}<template v-if="l.time"> {{ l.time }}</template></div>
+
+                                <div
+                                    v-for="c in row.cells[day.date] || []"
+                                    :key="c.assignment.id"
+                                    draggable="true"
+                                    class="mb-1 cursor-grab rounded-lg border px-1.5 py-1 text-[11px] active:cursor-grabbing"
+                                    :class="userHasLeave(row.id, day.date, c.shift) ? 'line-through opacity-70' : ''"
+                                    :style="shiftStyle(c.shift)"
+                                    :title="(roleName(c.shift.role_id)) + ' · klik om het blok te openen'"
+                                    @click="openEditShift(day.date, c.shift)"
+                                    @dragstart="onDragStart($event, { type: 'assignment', assignmentId: c.assignment.id, userId: row.id, fromShiftId: c.shift.id })"
+                                    @dragend="onDragEnd"
+                                >
+                                    <div class="font-semibold text-white">{{ c.shift.starts_at }}–{{ c.shift.ends_at }}</div>
+                                    <div v-if="c.shift.role_id" class="truncate text-[10px] text-slate-300">{{ roleName(c.shift.role_id) }}</div>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    class="w-full rounded-md border border-dashed border-transparent py-0.5 text-[11px] text-slate-600 transition group-hover:border-slate-700 group-hover:text-slate-400"
+                                    @click="openPicker(row.id, day.date)"
+                                >+</button>
+                            </td>
+                            <td class="px-2 py-2 text-right align-top text-sm font-semibold" :class="row.minutes ? 'text-white' : 'text-slate-600'">{{ row.minutes ? hoursLabel(row.minutes) : '–' }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
 
             <!-- Overzicht: ingeplande uren per medewerker (deze week) -->
-            <section v-if="!weekLoading" class="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
+            <section v-if="!weekLoading && weekView === 'day'" class="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
                 <div class="mb-3 flex items-center justify-between">
                     <h2 class="text-base font-semibold text-white">Uren per medewerker <span class="text-sm font-normal text-slate-500">· ingepland deze week</span></h2>
                     <span class="text-xs text-slate-400">Totaal {{ hoursLabel(weekHoursTotal) }}</span>
@@ -231,7 +359,7 @@
                 <p v-else class="text-xs text-slate-500">Nog niemand ingepland deze week.</p>
             </section>
 
-            <p class="text-xs text-slate-500">Klik een blok om personen toe te wijzen of het aan te passen. Een gewenst aantal toont “x van y”. <span class="text-rose-300">Een rood doorstreepte naam</span> betekent dat die persoon verlof heeft aangevraagd of gekregen tijdens die shift. Bij genereren worden dagen die via een uitzondering gesloten zijn overgeslagen, en vaste invullers met goedgekeurd verlof niet ingezet. Een <span class="text-amber-300">oranje melding</span> toont open uren waarop niemand ingepland staat.</p>
+            <p class="text-xs text-slate-500"><span class="text-slate-300">Slepen:</span> een medewerker uit de zijbalk op een blok zet hem in dat blok; een naam naar een ander blok verzet hem; een blok naar een andere dag verplaatst het blok. Houd <kbd class="rounded bg-slate-800 px-1">Ctrl</kbd> ingedrukt bij het loslaten om te kopiëren in plaats van te verplaatsen.<br>Klik een blok om personen toe te wijzen of het aan te passen. Een gewenst aantal toont “x van y”. <span class="text-rose-300">Een rood doorstreepte naam</span> betekent dat die persoon verlof heeft aangevraagd of gekregen tijdens die shift. Bij genereren worden dagen die via een uitzondering gesloten zijn overgeslagen, en vaste invullers met goedgekeurd verlof niet ingezet. Een <span class="text-amber-300">oranje melding</span> toont open uren waarop niemand ingepland staat.</p>
         </div>
 
         <!-- ============================================================ -->
@@ -342,6 +470,39 @@
             @close="slotModalOpen = false" @submit="handleSlotSubmit" @delete="handleSlotDelete"
         />
 
+        <!-- Blok kiezen (personenweergave) -->
+        <teleport to="body">
+            <div v-if="picker" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+                <div class="absolute inset-0 bg-slate-950/80" @click="picker = null" />
+                <div class="relative z-10 w-full max-w-sm rounded-3xl border border-slate-800 bg-slate-900 p-5 shadow-2xl">
+                    <h2 class="text-base font-semibold text-white">{{ picker.title }}</h2>
+                    <p class="mt-1 text-xs text-slate-400">{{ fullDate(picker.date) }}</p>
+                    <div class="mt-4 space-y-2">
+                        <button
+                            v-for="sh in pickerShifts"
+                            :key="sh.id"
+                            type="button"
+                            class="block w-full rounded-xl border px-3 py-2 text-left transition hover:brightness-125 disabled:opacity-40"
+                            :style="shiftStyle(sh)"
+                            :disabled="sh.assignments.some(a => a.user_id === picker.personId)"
+                            @click="pickShift(sh)"
+                        >
+                            <div class="flex items-center gap-2">
+                                <span class="text-sm font-semibold text-white">{{ sh.starts_at }}–{{ sh.ends_at }}</span>
+                                <span class="ml-auto text-xs font-semibold" :class="fillTextClass(sh)">{{ fillLabel(sh) }}</span>
+                            </div>
+                            <div class="text-xs text-slate-300">{{ roleName(sh.role_id) }}<span v-if="sh.assignments.some(a => a.user_id === picker.personId)"> · staat er al in</span></div>
+                        </button>
+                        <p v-if="!pickerShifts.length" class="text-sm text-slate-400">Er zijn nog geen blokken op deze dag.</p>
+                    </div>
+                    <div class="mt-4 flex gap-2">
+                        <button type="button" class="rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-300 transition hover:bg-slate-800" @click="pickerNewShift">+ Nieuw blok</button>
+                        <button type="button" class="ml-auto rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-300 transition hover:bg-slate-800" @click="picker = null">Annuleren</button>
+                    </div>
+                </div>
+            </div>
+        </teleport>
+
         <LeaveFormModal
             :open="leaveModalOpen" :saving="leaveSaving" :error="leaveError"
             :leave="activeLeave" :staff="staff" :types="leaveTypes"
@@ -358,7 +519,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import RoleFormModal from '../components/RoleFormModal.vue'
 import SlotFormModal from '../components/SlotFormModal.vue'
 import ShiftEditModal from '../components/ShiftEditModal.vue'
@@ -368,6 +529,7 @@ import {
     deleteRole, deleteShift, deleteSlot, fetchRosterBase, fetchSlots, fetchWeek,
     generateWeek, removeAssignment, resetWeek, updateRole, updateShift, updateSlot,
     fetchLeaveRequests, approveLeave, rejectLeave, createLeave, updateLeave, cancelLeave,
+    moveShift, moveAssignment, reassignAssignment,
 } from '../services/rosterApi'
 
 // ─── Constanten ─────────────────────────────────────────────────────────────
@@ -764,12 +926,13 @@ async function loadWeek() {
         weekLoading.value = false
     }
 }
-function shiftWeek(delta) { weekStart.value = addDaysISO(weekStart.value, delta * 7); loadWeek() }
-function goToday() { weekStart.value = mondayOf(new Date()); loadWeek() }
+function shiftWeek(delta) { weekStart.value = addDaysISO(weekStart.value, delta * 7); undoStack.value = []; loadWeek() }
+function goToday() { weekStart.value = mondayOf(new Date()); undoStack.value = []; loadWeek() }
 
 async function doGenerate() {
     weekBusy.value = true; error.value = ''; success.value = ''
     try {
+        undoStack.value = []
         const res = await generateWeek(weekStart.value, generateWeeks.value)
         applyWeek(res)
         const scope = res.weeks > 1 ? ` over ${res.weeks} weken` : ''
@@ -795,6 +958,7 @@ async function doReset() {
     if (!confirm('De volledige week terugzetten naar het algemene rooster? Aanpassingen van deze week gaan verloren.')) return
     weekBusy.value = true; error.value = ''
     try {
+        undoStack.value = []
         applyWeek(await resetWeek(weekStart.value))
         success.value = 'Week teruggezet.'
         setTimeout(() => (success.value = ''), 3000)
@@ -802,6 +966,281 @@ async function doReset() {
         error.value = err?.data?.message || 'Reset mislukt.'
     } finally {
         weekBusy.value = false
+    }
+}
+
+// ─── Slepen (drag & drop) op het weekbord ───────────────────────────────────
+const dragging   = ref(null)   // { type: 'staff'|'assignment'|'shift', ... }
+const dropTarget = ref(null)   // 'shift:<id>' | 'day:<date>'
+
+// Zijbalk: actieve medewerkers met hun ingeplande uren deze week.
+const sidebarStaff = computed(() => {
+    const mins = Object.fromEntries(weekHours.value.map(r => [r.id, r.minutes]))
+    return staff.value
+        .filter(p => p.is_active)
+        .map(p => ({ id: p.id, name: p.name, minutes: mins[p.id] || 0 }))
+})
+
+function onDragStart(e, payload) {
+    dragging.value = payload
+    e.dataTransfer.effectAllowed = 'copyMove'
+    e.dataTransfer.setData('text/plain', payload.type) // nodig voor Firefox
+}
+function onDragEnd() { dragging.value = null; dropTarget.value = null }
+function onDragLeave(e, key) {
+    if (dropTarget.value === key && !e.currentTarget.contains(e.relatedTarget)) dropTarget.value = null
+}
+function dropEffect(e) { return (e.ctrlKey || e.altKey) ? 'copy' : 'move' }
+
+function onShiftDragOver(e, shift) {
+    const d = dragging.value
+    if (!d || d.type === 'shift') return          // blokken laat je op de dag vallen
+    if (d.type === 'assignment' && d.fromShiftId === shift.id) return
+    e.preventDefault(); e.stopPropagation()
+    e.dataTransfer.dropEffect = d.type === 'staff' ? 'copy' : dropEffect(e)
+    dropTarget.value = 'shift:' + shift.id
+}
+function onDayDragOver(e, date) {
+    const d = dragging.value
+    if (!d || d.type !== 'shift') return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = dropEffect(e)
+    dropTarget.value = 'day:' + date
+}
+
+// Week stil herladen (zonder "Laden..."), zodat het bord niet verspringt.
+async function refreshWeek() {
+    try { applyWeek(await fetchWeek(weekStart.value)) } catch { /* fout volgt bij volgende actie */ }
+}
+
+async function onShiftDrop(e, shift, date) {
+    const d = dragging.value
+    if (!d || d.type === 'shift') return
+    e.preventDefault(); e.stopPropagation()
+    const copy = e.ctrlKey || e.altKey
+    onDragEnd()
+    error.value = ''
+
+    if (userHasLeave(d.userId, date, shift)) {
+        if (!confirm(`${staffName(d.userId)} heeft verlof tijdens dit blok. Toch inplannen?`)) return
+    }
+    try {
+        if (d.type === 'staff') {
+            if (shift.assignments.some(a => a.user_id === d.userId)) return
+            await assignWithUndo(shift.id, d.userId)
+        } else if (d.type === 'assignment') {
+            await moveAssignmentWithUndo(d, shift.id, copy)
+        }
+        await refreshWeek()
+    } catch (err) {
+        error.value = err?.data?.message || 'Slepen mislukt.'
+    }
+}
+
+// ─── Ongedaan maken ─────────────────────────────────────────────────────────
+// Elke sleep-/kies-actie legt de omgekeerde actie op een stapel.
+const undoStack = ref([])   // [{ label, run: async () => {} }]
+const undoBusy  = ref(false)
+function pushUndo(label, run) {
+    undoStack.value.push({ label, run })
+    if (undoStack.value.length > 30) undoStack.value.shift()
+}
+async function doUndo() {
+    const item = undoStack.value.pop()
+    if (!item || undoBusy.value) return
+    undoBusy.value = true; error.value = ''
+    try {
+        await item.run()
+        flash(`Ongedaan gemaakt: ${item.label}.`, 2500)
+    } catch (err) {
+        error.value = err?.data?.message || 'Ongedaan maken mislukt (de planning is intussen gewijzigd).'
+    } finally {
+        await refreshWeek()
+        undoBusy.value = false
+    }
+}
+function onKeydown(e) {
+    if (activeTab.value !== 'week' || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return
+    const tag = (e.target?.tagName || '').toLowerCase()
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
+    if (shiftModalOpen.value || leaveModalOpen.value || picker.value) return
+    e.preventDefault()
+    doUndo()
+}
+
+async function assignWithUndo(shiftId, userId) {
+    const res = await addAssignment(shiftId, userId)
+    const id = res?.assignment?.id
+    if (id) pushUndo(`${staffName(userId)} ingepland`, () => removeAssignment(id))
+}
+
+// d = { assignmentId, userId, fromShiftId }
+async function moveAssignmentWithUndo(d, targetShiftId, copy) {
+    const res = await moveAssignment(d.assignmentId, targetShiftId, copy)
+    const name = staffName(d.userId)
+    if (copy) {
+        if (res.created) pushUndo(`${name} gekopieerd`, () => removeAssignment(res.assignment_id))
+    } else if (res.created) {
+        pushUndo(`${name} verzet`, () => moveAssignment(res.assignment_id, d.fromShiftId, false))
+    } else {
+        // Stond al in het doelblok: enkel de oude plek terugzetten.
+        pushUndo(`${name} verzet`, () => addAssignment(d.fromShiftId, d.userId))
+    }
+}
+
+// ─── Personenweergave ───────────────────────────────────────────────────────
+const weekView = ref('day')   // 'day' | 'person'
+
+const personRows = computed(() => {
+    const assignedIds = new Set(weekShifts.value.flatMap(s => s.assignments.map(a => a.user_id)))
+    const people = staff.value.filter(p => p.is_active || assignedIds.has(p.id))
+    return people.map(p => {
+        const cells = {}
+        const leaves = {}
+        let minutes = 0
+        for (const day of weekDays.value) {
+            cells[day.date] = []
+            leaves[day.date] = weekLeaves.value
+                .filter(l => l.user_id === p.id && leaveCovers(l, day.date))
+                .map((l, i) => ({
+                    key: `${l.start_date}-${i}`,
+                    type_label: l.type_label || 'Verlof',
+                    time: l.start_time && l.end_time ? `${l.start_time}–${l.end_time}` : '',
+                    status: l.status,
+                }))
+        }
+        for (const shift of weekShifts.value) {
+            const a = shift.assignments.find(x => x.user_id === p.id)
+            if (!a || !cells[shift.date]) continue
+            cells[shift.date].push({ shift, assignment: a })
+            minutes += durationMinutes(shift.starts_at, shift.ends_at)
+        }
+        return { id: p.id, name: p.name, is_active: p.is_active, cells, leaves, minutes }
+    })
+})
+
+function onCellDragOver(e, personId, date) {
+    const d = dragging.value
+    if (!d || d.type !== 'assignment') return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = dropEffect(e)
+    dropTarget.value = `cell:${personId}:${date}`
+}
+
+// Plan persoon `personId` in blok `shiftId` vanuit een gesleepte toewijzing.
+async function applyCellDrop(d, personId, targetShiftId, copy) {
+    const name = staffName(personId)
+    if (targetShiftId === d.fromShiftId) {
+        if (personId === d.userId) return
+        if (copy) {
+            await assignWithUndo(targetShiftId, personId)
+        } else {
+            await reassignAssignment(d.assignmentId, personId)
+            pushUndo(`${staffName(d.userId)} vervangen door ${name}`, () => reassignAssignment(d.assignmentId, d.userId))
+        }
+        return
+    }
+    if (personId === d.userId) {
+        await moveAssignmentWithUndo(d, targetShiftId, copy)
+        return
+    }
+    const res = await addAssignment(targetShiftId, personId)
+    const newId = res?.assignment?.id
+    if (!copy) await removeAssignment(d.assignmentId)
+    pushUndo(`${name} ingepland`, async () => {
+        if (newId) await removeAssignment(newId)
+        if (!copy) await addAssignment(d.fromShiftId, d.userId)
+    })
+}
+
+async function onCellDrop(e, personId, date) {
+    const d = dragging.value
+    if (!d || d.type !== 'assignment') return
+    e.preventDefault()
+    const copy = e.ctrlKey || e.altKey
+    onDragEnd()
+    error.value = ''
+
+    const from = weekShifts.value.find(s => s.id === d.fromShiftId)
+    if (!from) return
+
+    // Zelfde dag → zelfde blok. Andere dag → blok met dezelfde uren en rol, anders kiezen.
+    let target = null
+    if (from.date === date) {
+        target = from
+    } else {
+        const same = shiftsForDay(date).filter(s =>
+            s.starts_at === from.starts_at && s.ends_at === from.ends_at && s.role_id === from.role_id)
+        if (same.length === 1) target = same[0]
+    }
+
+    if (!target) {
+        openPicker(personId, date, async (shift) => applyCellDrop(d, personId, shift.id, copy),
+            `${staffName(personId)}: kies een blok`)
+        return
+    }
+    if (userHasLeave(personId, date, target) && !confirm(`${staffName(personId)} heeft verlof tijdens dit blok. Toch inplannen?`)) return
+    if (target.id !== from.id && target.assignments.some(a => a.user_id === personId) && personId !== d.userId) return
+
+    try {
+        await applyCellDrop(d, personId, target.id, copy)
+        await refreshWeek()
+    } catch (err) {
+        error.value = err?.data?.message || 'Slepen mislukt.'
+    }
+}
+
+// Blok-kiezer: klik op "+" in een cel, of na slepen naar een dag zonder passend blok.
+const picker = ref(null)   // { personId, date, title, onPick }
+const pickerShifts = computed(() => picker.value ? shiftsForDay(picker.value.date) : [])
+function openPicker(personId, date, onPick = null, title = null) {
+    picker.value = {
+        personId, date,
+        title: title || `${staffName(personId)} inplannen`,
+        onPick: onPick || ((shift) => assignWithUndo(shift.id, personId)),
+    }
+}
+async function pickShift(shift) {
+    const p = picker.value
+    if (!p) return
+    if (userHasLeave(p.personId, p.date, shift) && !confirm(`${staffName(p.personId)} heeft verlof tijdens dit blok. Toch inplannen?`)) return
+    picker.value = null
+    error.value = ''
+    try {
+        await p.onPick(shift)
+        await refreshWeek()
+    } catch (err) {
+        error.value = err?.data?.message || 'Inplannen mislukt.'
+    }
+}
+function pickerNewShift() {
+    const p = picker.value
+    picker.value = null
+    if (p) openNewShift(p.date)
+}
+
+async function onDayDrop(e, date) {
+    const d = dragging.value
+    if (!d || d.type !== 'shift') return
+    e.preventDefault()
+    const copy = e.ctrlKey || e.altKey
+    onDragEnd()
+    const shift = weekShifts.value.find(s => s.id === d.shiftId)
+    if (!shift || (shift.date === date && !copy)) return
+    error.value = ''
+    try {
+        const res = await moveShift(shift.id, date, copy)
+        const label = `blok ${shift.starts_at}–${shift.ends_at} ${copy ? 'gekopieerd' : 'verplaatst'}`
+        if (copy) {
+            const newId = res?.shift?.id
+            if (newId) pushUndo(label, () => deleteShift(newId))
+        } else {
+            const oldDate = shift.date
+            pushUndo(label, () => moveShift(shift.id, oldDate, false))
+        }
+        await refreshWeek()
+    } catch (err) {
+        error.value = err?.data?.message || 'Verplaatsen mislukt.'
     }
 }
 
@@ -997,7 +1436,10 @@ watch(activeTab, (tab) => {
     if (tab === 'leave') loadLeave()
 })
 
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+
 onMounted(async () => {
+    window.addEventListener('keydown', onKeydown)
     await loadBase()
     // Laad het verlof-aantal zodat de tab-badge meteen klopt.
     loadLeave()

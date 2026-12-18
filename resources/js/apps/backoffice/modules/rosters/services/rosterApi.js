@@ -91,3 +91,14 @@ export function updateLeave(id, payload) {
 export function cancelLeave(id) {
     return apiFetch(`${BASE}/roster-leave/${id}`, { method: 'DELETE' })
 }
+
+// ── Slepen op het weekbord ──────────────────────────────────────────────────
+export function moveShift(id, date, copy = false) {
+    return apiFetch(`${BASE}/rosters/shifts/${id}/move`, { method: 'POST', body: JSON.stringify({ date, copy }) })
+}
+export function moveAssignment(id, shiftId, copy = false) {
+    return apiFetch(`${BASE}/rosters/assignments/${id}/move`, { method: 'POST', body: JSON.stringify({ shift_id: shiftId, copy }) })
+}
+export function reassignAssignment(id, userId) {
+    return apiFetch(`${BASE}/rosters/assignments/${id}`, { method: 'PUT', body: JSON.stringify({ user_id: userId }) })
+}
