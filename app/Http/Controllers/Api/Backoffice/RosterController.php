@@ -70,7 +70,11 @@ class RosterController extends Controller
             ->map(fn (RosterSlot $s) => $this->mapSlot($s, $defaults->get($s->id)))
             ->values();
 
-        return response()->json(['slots' => $slots]);
+        return response()->json([
+            'slots'   => $slots,
+            // Openingsuren per weekdag van dit seizoen (voor relatieve tijden + weergave).
+            'opening' => $this->rosters->openingForSeason($tenantId, $data['season_key']),
+        ]);
     }
 
     public function storeSlot(Request $request, CurrentTenant $currentTenant): JsonResponse
@@ -94,6 +98,10 @@ class RosterController extends Controller
                 'role_id'       => $data['role_id'] ?? null,
                 'starts_at'     => $data['starts_at'],
                 'ends_at'       => $data['ends_at'],
+                'start_anchor'  => $data['start_anchor'] ?? RosterSlot::ANCHOR_FIXED,
+                'start_offset'  => (int) ($data['start_offset'] ?? 0),
+                'end_anchor'    => $data['end_anchor'] ?? RosterSlot::ANCHOR_FIXED,
+                'end_offset'    => (int) ($data['end_offset'] ?? 0),
                 'desired_count' => $data['desired_count'] ?? null,
                 'comment'       => $data['comment'] ?? null,
                 'sort_order'    => $nextSort + 1,
@@ -124,6 +132,10 @@ class RosterController extends Controller
                 'role_id'       => $data['role_id'] ?? null,
                 'starts_at'     => $data['starts_at'],
                 'ends_at'       => $data['ends_at'],
+                'start_anchor'  => $data['start_anchor'] ?? RosterSlot::ANCHOR_FIXED,
+                'start_offset'  => (int) ($data['start_offset'] ?? 0),
+                'end_anchor'    => $data['end_anchor'] ?? RosterSlot::ANCHOR_FIXED,
+                'end_offset'    => (int) ($data['end_offset'] ?? 0),
                 'desired_count' => $data['desired_count'] ?? null,
                 'comment'       => $data['comment'] ?? null,
             ]);
@@ -384,6 +396,10 @@ class RosterController extends Controller
             'role_id'           => ['nullable', 'integer'],
             'starts_at'         => ['required', 'date_format:H:i'],
             'ends_at'           => ['required', 'date_format:H:i'],
+            'start_anchor'      => ['nullable', 'in:' . implode(',', RosterSlot::ANCHORS)],
+            'start_offset'      => ['nullable', 'integer', 'min:-720', 'max:720'],
+            'end_anchor'        => ['nullable', 'in:' . implode(',', RosterSlot::ANCHORS)],
+            'end_offset'        => ['nullable', 'integer', 'min:-720', 'max:720'],
             'desired_count'     => ['nullable', 'integer', 'min:1', 'max:99'],
             'comment'           => ['nullable', 'string', 'max:255'],
             'default_user_ids'  => ['nullable', 'array'],
@@ -496,6 +512,10 @@ class RosterController extends Controller
             'role_id'          => $slot->role_id,
             'starts_at'        => $this->hm($slot->starts_at),
             'ends_at'          => $this->hm($slot->ends_at),
+            'start_anchor'     => $slot->start_anchor ?: RosterSlot::ANCHOR_FIXED,
+            'start_offset'     => (int) $slot->start_offset,
+            'end_anchor'       => $slot->end_anchor ?: RosterSlot::ANCHOR_FIXED,
+            'end_offset'       => (int) $slot->end_offset,
             'desired_count'    => $slot->desired_count,
             'comment'          => $slot->comment,
             'sort_order'       => $slot->sort_order,

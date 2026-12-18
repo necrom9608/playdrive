@@ -18,14 +18,41 @@
                     <div v-if="error" class="mb-4 rounded-2xl border border-red-800 bg-red-950/40 px-4 py-3 text-sm text-red-300">{{ error }}</div>
 
                     <div class="space-y-4">
-                        <div class="grid gap-4 sm:grid-cols-2">
-                            <div>
-                                <label class="mb-1 block text-sm font-medium text-slate-300">Van *</label>
-                                <input v-model="form.starts_at" type="time" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm text-white outline-none transition focus:border-sky-500" />
+                        <!-- Openingsuren van deze weekdag (in dit seizoen) -->
+                        <div class="rounded-xl px-3 py-2 text-xs" :class="openingKnown ? 'bg-emerald-500/10 text-emerald-300' : 'bg-slate-800/70 text-slate-400'">
+                            <template v-if="openingKnown">Openingsuren: {{ opening.from }}–{{ opening.until }}</template>
+                            <template v-else>Geen openingsuren ingesteld voor deze dag — relatieve tijden vallen terug op de vaste tijd.</template>
+                        </div>
+
+                        <div v-for="side in sides" :key="side.key" class="rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+                            <div class="mb-2 flex items-center justify-between gap-2">
+                                <label class="text-sm font-medium text-slate-300">{{ side.label }} *</label>
+                                <div class="flex gap-1 rounded-lg border border-slate-800 bg-slate-950 p-0.5">
+                                    <button
+                                        v-for="a in anchors"
+                                        :key="a.value"
+                                        type="button"
+                                        class="rounded-md px-2.5 py-1 text-xs font-medium transition"
+                                        :class="form[side.anchor] === a.value ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'"
+                                        @click="setAnchor(side, a.value)"
+                                    >{{ a.label }}</button>
+                                </div>
                             </div>
-                            <div>
-                                <label class="mb-1 block text-sm font-medium text-slate-300">Tot *</label>
-                                <input v-model="form.ends_at" type="time" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm text-white outline-none transition focus:border-sky-500" />
+
+                            <div v-if="form[side.anchor] === 'fixed'">
+                                <input v-model="form[side.time]" type="time" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-sm text-white outline-none transition focus:border-sky-500" />
+                            </div>
+                            <div v-else class="space-y-2">
+                                <div class="flex items-center gap-2">
+                                    <select v-model.number="form[side.offset]" class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-sky-500">
+                                        <option v-for="o in offsetOptions(form[side.offset])" :key="o" :value="o">{{ offsetLabel(o, form[side.anchor]) }}</option>
+                                    </select>
+                                    <span v-if="openingKnown" class="whitespace-nowrap text-sm font-semibold text-white">= {{ resolved(side) }}</span>
+                                </div>
+                                <div class="flex items-center gap-2 text-xs text-slate-500">
+                                    <span class="whitespace-nowrap">Zonder openingsuren:</span>
+                                    <input v-model="form[side.time]" type="time" class="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-300 outline-none focus:border-sky-500" />
+                                </div>
                             </div>
                         </div>
 
@@ -88,14 +115,31 @@ const props = defineProps({
     roles:       { type: Array, default: () => [] },
     staff:       { type: Array, default: () => [] },
     weekdayLabel:{ type: String, default: '' },
+    // Openingsuren van deze weekdag in dit seizoen: { is_open, from, until } of null.
+    opening:     { type: Object, default: null },
     seasonLabel: { type: String, default: '' },
 })
 
 const emit = defineEmits(['close', 'submit', 'delete'])
 
+const anchors = [
+    { value: 'fixed', label: 'Vast' },
+    { value: 'open',  label: 'Opening' },
+    { value: 'close', label: 'Sluiting' },
+]
+const sides = [
+    { key: 'start', label: 'Van', time: 'starts_at', anchor: 'start_anchor', offset: 'start_offset' },
+    { key: 'end',   label: 'Tot', time: 'ends_at',   anchor: 'end_anchor',   offset: 'end_offset' },
+]
+const BASE_OFFSETS = [-120, -90, -60, -45, -30, -15, 0, 15, 30, 45, 60, 90, 120]
+
 const form = reactive({
     starts_at: '09:00',
     ends_at:   '17:00',
+    start_anchor: 'fixed',
+    start_offset: 0,
+    end_anchor: 'fixed',
+    end_offset: 0,
     role_id:   null,
     desired_count: null,
     comment:   '',
@@ -104,7 +148,7 @@ const form = reactive({
 
 const isEdit = computed(() => !!props.slot?.id)
 const valid = computed(() => !!form.starts_at && !!form.ends_at)
-const overnight = computed(() => valid.value && form.ends_at <= form.starts_at)
+const overnight = computed(() => valid.value && resolved(sides[1]) <= resolved(sides[0]))
 
 // Toon actieve rollen + (bij bewerken) de eventueel inactieve huidige rol.
 const activeRoles = computed(() => {
@@ -117,12 +161,52 @@ const activeRoles = computed(() => {
     return active
 })
 
+const openingKnown = computed(() => !!(props.opening?.is_open && props.opening.from && props.opening.until))
+
+function toMin(t) { const [h, m] = String(t).split(':'); return (parseInt(h, 10) || 0) * 60 + (parseInt(m, 10) || 0) }
+function toHM(min) { const v = ((min % 1440) + 1440) % 1440; return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}` }
+
+function resolved(side) {
+    const anchor = form[side.anchor]
+    if (anchor === 'fixed' || !openingKnown.value) return form[side.time]
+    const base = anchor === 'open' ? props.opening.from : props.opening.until
+    return toHM(toMin(base) + (form[side.offset] || 0))
+}
+
+function offsetOptions(current) {
+    return BASE_OFFSETS.includes(current) ? BASE_OFFSETS : [...BASE_OFFSETS, current].sort((a, b) => a - b)
+}
+function offsetLabel(o, anchor) {
+    const name = anchor === 'open' ? 'opening' : 'sluiting'
+    if (o === 0) return `Bij ${name}`
+    const abs = Math.abs(o)
+    const dur = abs % 60 === 0 ? `${abs / 60} u` : (abs > 60 ? `${Math.floor(abs / 60)} u ${abs % 60} min` : `${abs} min`)
+    return `${dur} ${o < 0 ? 'vóór' : 'na'} ${name}`
+}
+
+function setAnchor(side, value) {
+    // Bij overschakelen naar relatief: de terugvaltijd vullen met de huidige berekende tijd.
+    if (form[side.anchor] === value) return
+    if (value !== 'fixed' && openingKnown.value) {
+        form[side.anchor] = value
+        form[side.offset] = 0
+        form[side.time] = resolved(side)
+        return
+    }
+    if (value === 'fixed' && openingKnown.value) form[side.time] = resolved(side)
+    form[side.anchor] = value
+}
+
 const contextLabel = computed(() => [props.weekdayLabel, props.seasonLabel].filter(Boolean).join(' · '))
 
 watch(() => props.open, (open) => {
     if (open) {
         form.starts_at = props.slot?.starts_at ?? '09:00'
         form.ends_at   = props.slot?.ends_at ?? '17:00'
+        form.start_anchor = props.slot?.start_anchor ?? 'fixed'
+        form.start_offset = props.slot?.start_offset ?? 0
+        form.end_anchor   = props.slot?.end_anchor ?? 'fixed'
+        form.end_offset   = props.slot?.end_offset ?? 0
         form.role_id   = props.slot?.role_id ?? null
         form.desired_count = props.slot?.desired_count ?? null
         form.comment   = props.slot?.comment ?? ''
@@ -135,6 +219,10 @@ function submitForm() {
     emit('submit', {
         starts_at: form.starts_at,
         ends_at:   form.ends_at,
+        start_anchor: form.start_anchor,
+        start_offset: form.start_anchor === 'fixed' ? 0 : (form.start_offset || 0),
+        end_anchor:   form.end_anchor,
+        end_offset:   form.end_anchor === 'fixed' ? 0 : (form.end_offset || 0),
         role_id:   form.role_id || null,
         desired_count: form.desired_count || null,
         comment:   form.comment || null,

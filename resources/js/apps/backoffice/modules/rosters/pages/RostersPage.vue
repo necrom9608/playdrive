@@ -77,6 +77,10 @@
                         <h2 class="text-base font-semibold text-white">{{ wd.label }}</h2>
                         <button type="button" class="rounded-lg border border-slate-700 px-2.5 py-1 text-xs font-semibold text-slate-300 transition hover:bg-slate-800" @click="openNewSlot(wd.value)">+ Slot</button>
                     </div>
+                    <div v-if="slotOpening[wd.value]" class="mb-3 rounded-lg px-2 py-1 text-[11px]" :class="slotOpening[wd.value].is_open ? 'bg-emerald-500/10 text-emerald-300' : 'bg-slate-800/70 text-slate-400'">
+                        <template v-if="slotOpening[wd.value].is_open">Open {{ slotOpening[wd.value].from }}–{{ slotOpening[wd.value].until }}</template>
+                        <template v-else>Gesloten volgens openingsuren</template>
+                    </div>
 
                     <p v-if="slotsForDay(wd.value).length === 0" class="py-2 text-xs text-slate-500">Vrij — geen slots.</p>
 
@@ -89,7 +93,8 @@
                     >
                         <div class="flex items-center gap-2">
                             <span class="h-2.5 w-2.5 rounded-full" :style="{ backgroundColor: roleColor(slot.role_id) }" />
-                            <span class="text-sm font-semibold text-white">{{ slot.starts_at }}–{{ slot.ends_at }}</span>
+                            <span class="text-sm font-semibold text-white">{{ slotTimes(slot).start }}–{{ slotTimes(slot).end }}</span>
+                            <span v-if="isRelativeSlot(slot)" class="rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-300" :title="relativeSlotLabel(slot)">volgt openingsuren</span>
                             <span v-if="slot.desired_count" class="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">{{ slot.desired_count }}×</span>
                             <span class="ml-auto text-xs text-slate-400">{{ roleName(slot.role_id) }}</span>
                         </div>
@@ -162,6 +167,11 @@
                         <span v-if="day.opening.label" class="text-slate-400"> · {{ day.opening.label }}</span>
                     </div>
 
+                    <!-- Open uren zonder bezetting -->
+                    <div v-if="coverageGaps(day).length" class="mb-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200">
+                        Geen bezetting: {{ coverageGaps(day).join(', ') }}
+                    </div>
+
                     <!-- Wie heeft verlof op deze dag -->
                     <div v-if="leavesForDay(day.date).length" class="mb-2 flex flex-wrap gap-1">
                         <span
@@ -221,7 +231,7 @@
                 <p v-else class="text-xs text-slate-500">Nog niemand ingepland deze week.</p>
             </section>
 
-            <p class="text-xs text-slate-500">Klik een blok om personen toe te wijzen of het aan te passen. Een gewenst aantal toont “x van y”. <span class="text-rose-300">Een rood doorstreepte naam</span> betekent dat die persoon verlof heeft aangevraagd of gekregen tijdens die shift. Bij genereren worden dagen die via een uitzondering gesloten zijn overgeslagen, en vaste invullers met goedgekeurd verlof niet ingezet.</p>
+            <p class="text-xs text-slate-500">Klik een blok om personen toe te wijzen of het aan te passen. Een gewenst aantal toont “x van y”. <span class="text-rose-300">Een rood doorstreepte naam</span> betekent dat die persoon verlof heeft aangevraagd of gekregen tijdens die shift. Bij genereren worden dagen die via een uitzondering gesloten zijn overgeslagen, en vaste invullers met goedgekeurd verlof niet ingezet. Een <span class="text-amber-300">oranje melding</span> toont open uren waarop niemand ingepland staat.</p>
         </div>
 
         <!-- ============================================================ -->
@@ -328,6 +338,7 @@
             :open="slotModalOpen" :saving="slotSaving" :error="slotError" :slot="activeSlot"
             :roles="roles" :staff="staff"
             :weekday-label="activeWeekdayLabel" :season-label="seasonLabel(selectedSeason)"
+            :opening="activeWeekday ? (slotOpening[activeWeekday] || null) : null"
             @close="slotModalOpen = false" @submit="handleSlotSubmit" @delete="handleSlotDelete"
         />
 
@@ -396,6 +407,7 @@ const activeRole    = ref(null)
 // Slots
 const selectedSeason = ref('regular')
 const slots          = ref([])
+const slotOpening    = ref({})   // weekday → { is_open, from, until } voor het gekozen seizoen
 const slotsLoading   = ref(false)
 const slotModalOpen  = ref(false)
 const slotSaving     = ref(false)
@@ -523,11 +535,43 @@ async function handleRoleDelete() {
 const activeWeekdayLabel = computed(() => weekdays.find(w => w.value === activeWeekday.value)?.label || '')
 function slotsForDay(weekday) { return slots.value.filter(s => s.weekday === weekday) }
 
+// ─── Relatieve slot-tijden (volgen de openingsuren) ─────────────────────────
+function isRelativeSlot(slot) {
+    return (slot.start_anchor && slot.start_anchor !== 'fixed') || (slot.end_anchor && slot.end_anchor !== 'fixed')
+}
+function minutesToHM(min) {
+    const v = ((min % 1440) + 1440) % 1440
+    return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`
+}
+// Tijden zoals ze in dit seizoen op deze weekdag uitkomen.
+function slotTimes(slot) {
+    const o = slotOpening.value[slot.weekday]
+    const open = o && o.is_open && o.from && o.until
+    const one = (anchor, offset, fixed) => {
+        if (!anchor || anchor === 'fixed' || !open) return fixed
+        return minutesToHM(parseHM(anchor === 'open' ? o.from : o.until) + (offset || 0))
+    }
+    return {
+        start: one(slot.start_anchor, slot.start_offset, slot.starts_at),
+        end:   one(slot.end_anchor, slot.end_offset, slot.ends_at),
+    }
+}
+function anchorText(anchor, offset, fixed) {
+    if (!anchor || anchor === 'fixed') return fixed
+    const name = anchor === 'open' ? 'opening' : 'sluiting'
+    if (!offset) return name
+    return `${name} ${offset < 0 ? '−' : '+'}${Math.abs(offset)} min`
+}
+function relativeSlotLabel(slot) {
+    return `${anchorText(slot.start_anchor, slot.start_offset, slot.starts_at)} tot ${anchorText(slot.end_anchor, slot.end_offset, slot.ends_at)}`
+}
+
 async function loadSlots() {
     slotsLoading.value = true; error.value = ''
     try {
         const res = await fetchSlots(selectedSeason.value)
         slots.value = res.slots || []
+        slotOpening.value = res.opening || {}
     } catch (err) {
         error.value = err?.data?.message || 'Kon slots niet laden.'
     } finally {
@@ -612,6 +656,41 @@ function userHasLeave(userId, date, shift = null) {
     return weekLeaves.value.some(l => l.user_id === userId && leaveCovers(l, date, shift))
 }
 
+// Open uren van de dag waarop niemand (zonder verlof) ingepland staat.
+// Geeft labels terug zoals "14:00–15:30"; gaten korter dan 15 min worden genegeerd.
+function coverageGaps(day) {
+    const o = day.opening
+    if (!o || !o.is_open || !o.from || !o.until) return []
+    const openFrom = parseHM(o.from)
+    let openUntil = parseHM(o.until)
+    if (openUntil <= openFrom) openUntil += 1440
+
+    const covered = shiftsForDay(day.date)
+        .filter(sh => sh.status !== 'cancelled')
+        .filter(sh => (sh.assignments || []).some(a => !userHasLeave(a.user_id, day.date, sh)))
+        .map(sh => {
+            const s = parseHM(sh.starts_at)
+            let e = parseHM(sh.ends_at)
+            if (e <= s) e += 1440
+            return [s, e]
+        })
+        .sort((a, b) => a[0] - b[0])
+
+    const gaps = []
+    let cursor = openFrom
+    for (const [s, e] of covered) {
+        if (s >= openUntil) break
+        if (s > cursor) gaps.push([cursor, s])
+        cursor = Math.max(cursor, e)
+        if (cursor >= openUntil) break
+    }
+    if (cursor < openUntil) gaps.push([cursor, openUntil])
+
+    return gaps
+        .filter(([a, b]) => b - a >= 15)
+        .map(([a, b]) => `${minutesToHM(a)}–${minutesToHM(b)}`)
+}
+
 // Verlof dat op deze dag valt, voor de lijn bovenaan de dagkolom.
 function leavesForDay(date) {
     return weekLeaves.value
@@ -647,7 +726,8 @@ function hoursLabel(min) {
 const templateHours = computed(() => {
     const map = new Map()
     for (const slot of slots.value) {
-        const mins = durationMinutes(slot.starts_at, slot.ends_at)
+        const t = slotTimes(slot)
+        const mins = durationMinutes(t.start, t.end)
         for (const uid of (slot.default_user_ids || [])) {
             map.set(uid, (map.get(uid) || 0) + mins)
         }

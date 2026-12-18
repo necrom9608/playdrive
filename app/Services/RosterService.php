@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Domain\Display\OpeningHoursToday;
 use App\Models\LeaveRequest;
 use App\Models\OpeningException;
+use App\Models\OpeningHour;
 use App\Models\RegionSeason;
 use App\Models\RosterAssignment;
 use App\Models\RosterShift;
@@ -33,7 +34,9 @@ use Illuminate\Support\Facades\DB;
  *  - dagen met een openingsuren-uitzondering "gesloten" (feestdag, Kerst, ...)
  *    krijgen geen shiften;
  *  - standaard-invullers met goedgekeurd verlof op dat moment worden niet
- *    ingezet (de plek blijft open).
+ *    ingezet (de plek blijft open);
+ *  - slots met relatieve tijden ('opening - 30 min', 'sluiting') krijgen de
+ *    tijden volgens de openingsuren van die dag (uitzonderingen inbegrepen).
  */
 class RosterService
 {
@@ -170,6 +173,7 @@ class RosterService
         $dates    = $this->weekDates($weekStart);
         $seasonOf = $this->seasonMap($dates, $tenant->region_code);
         $closed   = $this->closedDates($tenant->id, $dates);
+        $opening  = $this->openingForDates($tenant, $dates);
         $leaves   = $this->approvedLeaves($tenant->id, $dates[0], $dates[6]);
 
         // Slots van deze tenant, geïndexeerd op season_key + weekdag.
@@ -195,7 +199,7 @@ class RosterService
             ->unique()
             ->flip();
 
-        return DB::transaction(function () use ($dates, $seasonOf, $slots, $defaults, $existingDates, $tenant, $closed, $leaves) {
+        return DB::transaction(function () use ($dates, $seasonOf, $slots, $defaults, $existingDates, $tenant, $closed, $leaves, $opening) {
             $created = 0;
             $skipped = 0;
             $closedDays = [];
@@ -220,14 +224,16 @@ class RosterService
                 }
 
                 foreach ($daySlots as $slot) {
+                    [$startsAt, $endsAt] = $slot->timesFor($opening[$date] ?? null);
+
                     $shift = RosterShift::query()->create([
                         'tenant_id'     => $tenant->id,
                         'date'          => $date,
                         'season_key'    => $seasonKey,
                         'slot_id'       => $slot->id,
                         'role_id'       => $slot->role_id,
-                        'starts_at'     => $slot->starts_at,
-                        'ends_at'       => $slot->ends_at,
+                        'starts_at'     => $startsAt,
+                        'ends_at'       => $endsAt,
                         'desired_count' => $slot->desired_count,
                         'comment'       => $slot->comment,
                         'note'          => null,
@@ -240,7 +246,7 @@ class RosterService
                     // Standaard-invullers automatisch toewijzen, tenzij met verlof.
                     foreach (($defaults->get($slot->id) ?? collect()) as $def) {
                         $onLeave = ($leaves->get($def->user_id) ?? collect())
-                            ->contains(fn (LeaveRequest $l) => $l->coversShift($date, $slot->starts_at, $slot->ends_at));
+                            ->contains(fn (LeaveRequest $l) => $l->coversShift($date, $startsAt, $endsAt));
 
                         if ($onLeave) {
                             $skipped++;
@@ -291,6 +297,37 @@ class RosterService
                 'from'    => $info['from'],
                 'until'   => $info['until'],
                 'label'   => $info['label'],
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Openingsuren per weekdag van een seizoen, met terugval op 'regular' zoals
+     * OpeningHoursToday: [weekday => ['is_open', 'from', 'until']] (1..7).
+     */
+    public function openingForSeason(int $tenantId, string $seasonKey): array
+    {
+        $rows = OpeningHour::query()
+            ->where('tenant_id', $tenantId)
+            ->whereIn('season_key', array_unique([$seasonKey, 'regular']))
+            ->get()
+            ->groupBy('season_key');
+
+        $hm = fn ($t) => $t ? substr((string) $t, 0, 5) : null;
+
+        $out = [];
+        for ($wd = 1; $wd <= 7; $wd++) {
+            $row = ($rows->get($seasonKey) ?? collect())->firstWhere('weekday', $wd)
+                ?? ($rows->get('regular') ?? collect())->firstWhere('weekday', $wd);
+
+            $from  = $row ? $hm($row->open_from) : null;
+            $until = $row ? $hm($row->open_until) : null;
+            $out[$wd] = [
+                'is_open' => (bool) ($row?->is_open && $from && $until),
+                'from'    => $from,
+                'until'   => $until,
             ];
         }
 
