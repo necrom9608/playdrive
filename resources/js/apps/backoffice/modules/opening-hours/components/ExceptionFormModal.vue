@@ -7,7 +7,7 @@
                 <div class="flex items-center justify-between border-b border-slate-800 px-6 py-4">
                     <div>
                         <h2 class="text-lg font-semibold text-white">Uitzondering toevoegen</h2>
-                        <p class="mt-1 text-sm text-slate-400">Specifieke dag afwijkend open of gesloten.</p>
+                        <p class="mt-1 text-sm text-slate-400">Een dag of periode afwijkend open of gesloten.</p>
                     </div>
                     <button
                         type="button"
@@ -26,14 +26,28 @@
                     </div>
 
                     <div class="space-y-4">
-                        <div>
-                            <label class="mb-1 block text-sm font-medium text-slate-300">Datum *</label>
-                            <input
-                                v-model="form.date"
-                                type="date"
-                                class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm text-white outline-none transition focus:border-sky-500"
-                            />
+                        <div class="grid gap-4 sm:grid-cols-2">
+                            <div>
+                                <label class="mb-1 block text-sm font-medium text-slate-300">{{ form.date_until ? 'Van *' : 'Datum *' }}</label>
+                                <input
+                                    v-model="form.date"
+                                    type="date"
+                                    class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm text-white outline-none transition focus:border-sky-500"
+                                />
+                            </div>
+                            <div>
+                                <label class="mb-1 block text-sm font-medium text-slate-300">Tot en met <span class="text-slate-500">(optioneel)</span></label>
+                                <input
+                                    v-model="form.date_until"
+                                    type="date"
+                                    :min="form.date || undefined"
+                                    class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm text-white outline-none transition focus:border-sky-500"
+                                />
+                            </div>
                         </div>
+                        <p v-if="dayCount > 1" class="-mt-2 text-xs text-slate-400">
+                            Dit maakt {{ dayCount }} dagen aan. Bestaande uitzonderingen in die periode worden overschreven.
+                        </p>
 
                         <div>
                             <label class="mb-1 block text-sm font-medium text-slate-300">Label</label>
@@ -115,7 +129,7 @@
 </template>
 
 <script setup>
-import { reactive, watch } from 'vue'
+import { computed, reactive, watch } from 'vue'
 
 const props = defineProps({
     open:   { type: Boolean, default: false },
@@ -127,15 +141,23 @@ const emit = defineEmits(['close', 'submit'])
 
 const form = reactive({
     date:       '',
+    date_until: '',
     label:      '',
     is_open:    false,
     open_from:  '',
     open_until: '',
 })
 
+const dayCount = computed(() => {
+    if (!form.date || !form.date_until) return 1
+    const diff = Math.round((new Date(form.date_until) - new Date(form.date)) / 86400000)
+    return diff >= 0 ? diff + 1 : 0
+})
+
 watch(() => props.open, (open) => {
     if (!open) {
         form.date       = ''
+        form.date_until = ''
         form.label      = ''
         form.is_open    = false
         form.open_from  = ''
@@ -144,6 +166,8 @@ watch(() => props.open, (open) => {
 })
 
 function submitForm() {
-    emit('submit', { ...form })
+    const payload = { ...form }
+    if (!payload.date_until || payload.date_until === payload.date) delete payload.date_until
+    emit('submit', payload)
 }
 </script>

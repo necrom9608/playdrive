@@ -7,6 +7,7 @@ use App\Models\OpeningException;
 use App\Models\OpeningHour;
 use App\Models\RegionSeason;
 use App\Support\CurrentTenant;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -93,6 +94,8 @@ class OpeningHoursController extends Controller
 
     /**
      * Maakt een nieuwe uitzondering aan of werkt een bestaande bij.
+     * Met date_until wordt dezelfde uitzondering voor elke dag van de periode
+     * (t.e.m. date_until) opgeslagen; bestaande uitzonderingen op die dagen worden overschreven.
      */
     public function storeException(Request $request, CurrentTenant $currentTenant): JsonResponse
     {
@@ -102,23 +105,45 @@ class OpeningHoursController extends Controller
 
         $data = $request->validate([
             'date'       => ['required', 'date'],
+            'date_until' => ['nullable', 'date', 'after_or_equal:date'],
             'is_open'    => ['required', 'boolean'],
             'open_from'  => ['nullable', 'date_format:H:i'],
             'open_until' => ['nullable', 'date_format:H:i'],
             'label'      => ['nullable', 'string', 'max:100'],
         ]);
 
-        $exception = OpeningException::query()->updateOrCreate(
-            ['tenant_id' => $tenant->id, 'date' => $data['date']],
-            [
-                'is_open'    => $data['is_open'],
-                'open_from'  => $data['is_open'] ? ($data['open_from'] ?? null) : null,
-                'open_until' => $data['is_open'] ? ($data['open_until'] ?? null) : null,
-                'label'      => $data['label'] ?? null,
-            ]
-        );
+        $from  = CarbonImmutable::parse($data['date'])->startOfDay();
+        $until = ! empty($data['date_until'])
+            ? CarbonImmutable::parse($data['date_until'])->startOfDay()
+            : $from;
 
-        return response()->json(['exception' => $this->mapException($exception)], 201);
+        abort_if($from->diffInDays($until) > 366, 422, 'Een periode mag maximaal een jaar lang zijn.');
+
+        $values = [
+            'is_open'    => $data['is_open'],
+            'open_from'  => $data['is_open'] ? ($data['open_from'] ?? null) : null,
+            'open_until' => $data['is_open'] ? ($data['open_until'] ?? null) : null,
+            'label'      => $data['label'] ?? null,
+        ];
+
+        $saved = DB::transaction(function () use ($tenant, $from, $until, $values) {
+            $rows = [];
+            for ($day = $from; $day->lte($until); $day = $day->addDay()) {
+                $rows[] = OpeningException::query()->updateOrCreate(
+                    ['tenant_id' => $tenant->id, 'date' => $day->toDateString()],
+                    $values
+                );
+            }
+
+            return $rows;
+        });
+
+        $mapped = array_map(fn (OpeningException $e) => $this->mapException($e), $saved);
+
+        return response()->json([
+            'exception'  => $mapped[0],
+            'exceptions' => $mapped,
+        ], 201);
     }
 
     /**

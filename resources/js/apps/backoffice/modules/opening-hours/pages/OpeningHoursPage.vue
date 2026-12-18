@@ -387,7 +387,12 @@ async function handleExceptionSubmit(payload) {
     exceptionError.value  = ''
     try {
         const res = await createException(payload)
-        exceptions.value.push(res.exception)
+        const saved = res.exceptions ?? (res.exception ? [res.exception] : [])
+        const savedDates = new Set(saved.map(e => e.date))
+        exceptions.value = [
+            ...exceptions.value.filter(e => !savedDates.has(e.date)),
+            ...saved,
+        ]
         exceptionModalOpen.value = false
     } catch (err) {
         exceptionError.value = err?.data?.message || 'Opslaan mislukt.'
