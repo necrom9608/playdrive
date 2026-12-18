@@ -201,7 +201,7 @@
                             <div class="text-sm font-semibold" :class="isToday(day.date) ? 'text-sky-300' : 'text-white'">{{ weekdayLabel(day.date) }}</div>
                             <div class="text-xs text-slate-500">{{ dayMonth(day.date) }}</div>
                         </div>
-                        <span class="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] text-slate-400">{{ seasonLabel(day.season_key) }}</span>
+                        <span class="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] text-slate-400">{{ seasonNameForDate(day.season_key, day.date) }}</span>
                     </div>
 
                     <!-- Openingsuren van die dag (incl. uitzonderingen) -->
@@ -209,6 +209,11 @@
                         <template v-if="day.opening.is_open">Open {{ day.opening.from }}–{{ day.opening.until }}</template>
                         <template v-else>Gesloten</template>
                         <span v-if="day.opening.label" class="text-slate-400"> · {{ day.opening.label }}</span>
+                    </div>
+
+                    <!-- Gesloten dag waarop toch blokken staan -->
+                    <div v-if="day.closed && shiftsForDay(day.date).length" class="mb-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-200">
+                        Gesloten, maar er staan blokken op deze dag.
                     </div>
 
                     <!-- Open uren zonder bezetting -->
@@ -359,7 +364,7 @@
                 <p v-else class="text-xs text-slate-500">Nog niemand ingepland deze week.</p>
             </section>
 
-            <p class="text-xs text-slate-500"><span class="text-slate-300">Slepen:</span> een medewerker uit de zijbalk op een blok zet hem in dat blok; een naam naar een ander blok verzet hem; een blok naar een andere dag verplaatst het blok. Houd <kbd class="rounded bg-slate-800 px-1">Ctrl</kbd> ingedrukt bij het loslaten om te kopiëren in plaats van te verplaatsen.<br>Klik een blok om personen toe te wijzen of het aan te passen. Een gewenst aantal toont “x van y”. <span class="text-rose-300">Een rood doorstreepte naam</span> betekent dat die persoon verlof heeft aangevraagd of gekregen tijdens die shift. Bij genereren worden dagen die via een uitzondering gesloten zijn overgeslagen, en vaste invullers met goedgekeurd verlof niet ingezet. Een <span class="text-amber-300">oranje melding</span> toont open uren waarop niemand ingepland staat.</p>
+            <p class="text-xs text-slate-500"><span class="text-slate-300">Slepen:</span> een medewerker uit de zijbalk op een blok zet hem in dat blok; een naam naar een ander blok verzet hem; een blok naar een andere dag verplaatst het blok. Houd <kbd class="rounded bg-slate-800 px-1">Ctrl</kbd> ingedrukt bij het loslaten om te kopiëren in plaats van te verplaatsen.<br>Klik een blok om personen toe te wijzen of het aan te passen. Een gewenst aantal toont “x van y”. <span class="text-rose-300">Een rood doorstreepte naam</span> betekent dat die persoon verlof heeft aangevraagd of gekregen tijdens die shift. Bij genereren worden gesloten dagen (uitzondering of gesloten weekdag volgens de openingsuren) overgeslagen, en vaste invullers met goedgekeurd verlof niet ingezet. Een <span class="text-amber-300">oranje melding</span> toont open uren waarop niemand ingepland staat.</p>
         </div>
 
         <!-- ============================================================ -->
@@ -640,13 +645,35 @@ const seasonOptions = computed(() => {
     const keys = ['regular', ...seasons.value.map(s => s.season_key)]
     return [...new Set(keys)]
 })
+// Eén season_key kan meerdere periodes groeperen (bv. school_vac = herfst-, kerst-,
+// krokus- en paasvakantie). Het label noemt dan de groep + de vakanties erin.
+function seasonNames(key) {
+    return [...new Set(seasons.value.filter(s => s.season_key === key).map(s => s.season_name).filter(Boolean))]
+}
 function seasonLabel(key) {
-    return seasons.value.find(s => s.season_key === key)?.season_name ?? SEASON_LABELS[key] ?? key
+    const names = seasonNames(key)
+    if (names.length === 1 && !SEASON_LABELS[key]) return names[0]
+    if (names.length > 1) {
+        const short = names.map(n => n.replace(/vakantie$/i, ''))
+        return `${SEASON_LABELS[key] ?? key} (${short.join(', ')})`
+    }
+    return SEASON_LABELS[key] ?? names[0] ?? key
+}
+// Naam van de concrete periode waarin een datum valt (voor het weekbord).
+function seasonNameForDate(key, date) {
+    const hit = seasons.value.find(s => s.season_key === key && s.date_from <= date && date <= s.date_until)
+    return hit?.season_name ?? SEASON_LABELS[key] ?? key
 }
 function seasonRange(key) {
-    const s = seasons.value.find(x => x.season_key === key)
-    if (!s) return ''
-    return `${s.date_from} → ${s.date_until}`
+    const today = toISO(new Date())
+    const periods = seasons.value
+        .filter(s => s.season_key === key && s.date_until >= today)
+        .sort((a, b) => a.date_from.localeCompare(b.date_from))
+    if (!periods.length) return ''
+    const fmt = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('nl-BE', { day: 'numeric', month: 'short' })
+    return 'Komende periodes: ' + periods.slice(0, 4)
+        .map(p => `${p.season_name} ${fmt(p.date_from)} – ${fmt(p.date_until)}`)
+        .join(' · ')
 }
 
 // ─── Rol-helpers ────────────────────────────────────────────────────────────

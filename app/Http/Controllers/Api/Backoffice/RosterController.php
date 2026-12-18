@@ -442,6 +442,7 @@ class RosterController extends Controller
         $shifts     = $this->rosters->weekShifts($tenant->id, $weekStart);
 
         $opening = $this->rosters->openingForDates($tenant, $dates);
+        $closed  = $this->rosters->closedDates($tenant->id, $dates, $seasonOf);
 
         $days = [];
         foreach ($dates as $d) {
@@ -449,6 +450,7 @@ class RosterController extends Controller
                 'date'       => $d,
                 'season_key' => $seasonOf[$d] ?? 'regular',
                 'opening'    => $opening[$d] ?? null,
+                'closed'     => array_key_exists($d, $closed),
             ];
         }
 

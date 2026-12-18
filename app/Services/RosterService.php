@@ -31,8 +31,8 @@ use Illuminate\Support\Facades\DB;
  * blijven behouden. resetWeek() wist de week en rolt opnieuw uit.
  *
  * Bij genereren:
- *  - dagen met een openingsuren-uitzondering "gesloten" (feestdag, Kerst, ...)
- *    krijgen geen shiften;
+ *  - dagen waarop de zaak gesloten is (uitzondering "gesloten" of een gesloten
+ *    weekdag volgens de openingsuren van dat seizoen) krijgen geen shiften;
  *  - standaard-invullers met goedgekeurd verlof op dat moment worden niet
  *    ingezet (de plek blijft open);
  *  - slots met relatieve tijden ('opening - 30 min', 'sluiting') krijgen de
@@ -172,7 +172,7 @@ class RosterService
     {
         $dates    = $this->weekDates($weekStart);
         $seasonOf = $this->seasonMap($dates, $tenant->region_code);
-        $closed   = $this->closedDates($tenant->id, $dates);
+        $closed   = $this->closedDates($tenant->id, $dates, $seasonOf);
         $opening  = $this->openingForDates($tenant, $dates);
         $leaves   = $this->approvedLeaves($tenant->id, $dates[0], $dates[6]);
 
@@ -271,18 +271,48 @@ class RosterService
     //  Openingsuren & verlof
     // ==================================================================
 
-    /** [datum => label] van de datums die via een uitzondering gesloten zijn. */
-    public function closedDates(int $tenantId, array $dates): array
+    /**
+     * [datum => label] van de datums waarop de zaak gesloten is:
+     *  1. een uitzondering "gesloten" (feestdag, Kerstmis, ...), of
+     *  2. de openingsuren van het seizoen (met terugval op 'regular') zetten die
+     *     weekdag uitdrukkelijk op gesloten.
+     * Een weekdag zonder ingestelde openingsuren telt niet als gesloten, zodat een
+     * zaak zonder openingsuren gewoon kan blijven plannen.
+     * Een uitzondering "open" wint altijd.
+     */
+    public function closedDates(int $tenantId, array $dates, array $seasonOf = []): array
     {
-        return OpeningException::query()
+        $exceptions = OpeningException::query()
             ->where('tenant_id', $tenantId)
             ->whereIn('date', $dates)
-            ->where('is_open', false)
             ->get()
-            ->mapWithKeys(fn (OpeningException $e) => [
-                CarbonImmutable::parse($e->date)->toDateString() => $e->label ?: null,
-            ])
-            ->all();
+            ->keyBy(fn (OpeningException $e) => CarbonImmutable::parse($e->date)->toDateString());
+
+        $hours = OpeningHour::query()
+            ->where('tenant_id', $tenantId)
+            ->get()
+            ->groupBy('season_key');
+
+        $closed = [];
+        foreach ($dates as $date) {
+            if ($ex = $exceptions->get($date)) {
+                if (! $ex->is_open) {
+                    $closed[$date] = $ex->label ?: null;
+                }
+                continue;
+            }
+
+            $weekday = CarbonImmutable::parse($date)->dayOfWeekIso;
+            $season  = $seasonOf[$date] ?? 'regular';
+            $row = ($hours->get($season) ?? collect())->firstWhere('weekday', $weekday)
+                ?? ($hours->get('regular') ?? collect())->firstWhere('weekday', $weekday);
+
+            if ($row && ! $row->is_open) {
+                $closed[$date] = 'gesloten volgens openingsuren';
+            }
+        }
+
+        return $closed;
     }
 
     /** Openingsuren per datum: [datum => ['is_open', 'from', 'until', 'label']]. */
