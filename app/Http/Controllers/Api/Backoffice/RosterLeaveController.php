@@ -58,43 +58,81 @@ class RosterLeaveController extends Controller
         ]);
     }
 
-    /** Zelf verlof invoeren voor een medewerker → meteen goedgekeurd. */
+    /**
+     * Zelf verlof invoeren voor een medewerker → meteen goedgekeurd.
+     * Met `dates` (losse dagen) wordt per reeks opeenvolgende dagen één verlof aangemaakt;
+     * start_date/end_date worden dan genegeerd.
+     */
     public function store(Request $request, CurrentTenant $currentTenant): JsonResponse
     {
         abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
         $tenantId = (int) $currentTenant->id();
 
-        $data  = $this->validateLeave($request, $tenantId);
+        $data  = $this->validateLeave($request, $tenantId, allowDates: true);
         $admin = $request->attributes->get('backoffice_user');
 
-        [$leave, $removed] = DB::transaction(function () use ($data, $tenantId, $admin) {
-            $leave = LeaveRequest::query()->create([
-                'tenant_id'   => $tenantId,
-                'user_id'     => (int) $data['user_id'],
-                'start_date'  => $data['start_date'],
-                'end_date'    => $data['end_date'],
-                'type'        => $data['type'],
-                'start_time'  => $data['start_time'] ?? null,
-                'end_time'    => $data['end_time'] ?? null,
-                'reason'      => $data['reason'] ?? null,
-                'status'      => LeaveRequest::STATUS_APPROVED,
-                'source'      => LeaveRequest::SOURCE_BACKOFFICE,
-                'created_by'  => $admin?->id,
-                'reviewed_by' => $admin?->id,
-                'reviewed_at' => now(),
-            ]);
+        $ranges = ! empty($data['dates'])
+            ? $this->groupDates($data['dates'])
+            : [[$data['start_date'], $data['end_date']]];
 
-            $removed = ! empty($data['remove_from_shifts'])
-                ? $this->rosters->removeAssignmentsCoveredBy($leave)
-                : 0;
+        [$leaves, $removed] = DB::transaction(function () use ($data, $tenantId, $admin, $ranges) {
+            $leaves  = [];
+            $removed = 0;
 
-            return [$leave, $removed];
+            foreach ($ranges as [$from, $until]) {
+                $leave = LeaveRequest::query()->create([
+                    'tenant_id'   => $tenantId,
+                    'user_id'     => (int) $data['user_id'],
+                    'start_date'  => $from,
+                    'end_date'    => $until,
+                    'type'        => $data['type'],
+                    'start_time'  => $data['start_time'] ?? null,
+                    'end_time'    => $data['end_time'] ?? null,
+                    'reason'      => $data['reason'] ?? null,
+                    'status'      => LeaveRequest::STATUS_APPROVED,
+                    'source'      => LeaveRequest::SOURCE_BACKOFFICE,
+                    'created_by'  => $admin?->id,
+                    'reviewed_by' => $admin?->id,
+                    'reviewed_at' => now(),
+                ]);
+
+                if (! empty($data['remove_from_shifts'])) {
+                    $removed += $this->rosters->removeAssignmentsCoveredBy($leave);
+                }
+                $leaves[] = $leave;
+            }
+
+            return [$leaves, $removed];
         });
 
+        $items = array_map(fn (LeaveRequest $l) => $this->map($l->fresh()->load('staff:id,name')), $leaves);
+
         return response()->json([
-            'data'    => $this->map($leave->fresh()->load('staff:id,name')),
+            'data'    => $items[0],
+            'items'   => $items,
             'removed' => $removed,
         ], 201);
+    }
+
+    /** Losse datums → [[van, tot], ...] per reeks opeenvolgende dagen. */
+    private function groupDates(array $dates): array
+    {
+        $dates = array_values(array_unique(array_map(
+            fn ($d) => \Carbon\CarbonImmutable::parse($d)->toDateString(), $dates
+        )));
+        sort($dates);
+
+        $ranges = [];
+        foreach ($dates as $d) {
+            $last = count($ranges) - 1;
+            if ($last >= 0 && \Carbon\CarbonImmutable::parse($ranges[$last][1])->addDay()->toDateString() === $d) {
+                $ranges[$last][1] = $d;
+            } else {
+                $ranges[] = [$d, $d];
+            }
+        }
+
+        return $ranges;
     }
 
     /** Verlof bewerken (periode, type, tijden, notitie). Status blijft behouden. */
@@ -181,12 +219,16 @@ class RosterLeaveController extends Controller
         ]);
     }
 
-    private function validateLeave(Request $request, int $tenantId): array
+    private function validateLeave(Request $request, int $tenantId, bool $allowDates = false): array
     {
+        $multi = $allowDates && is_array($request->input('dates')) && count($request->input('dates')) > 0;
+
         $data = $request->validate([
             'user_id'            => ['required', 'integer'],
-            'start_date'         => ['required', 'date'],
-            'end_date'           => ['required', 'date', 'after_or_equal:start_date'],
+            'start_date'         => [$multi ? 'nullable' : 'required', 'date'],
+            'end_date'           => [$multi ? 'nullable' : 'required', 'date', 'after_or_equal:start_date'],
+            'dates'              => ['nullable', 'array', 'max:366'],
+            'dates.*'            => ['date'],
             'type'               => ['required', 'string', 'in:' . implode(',', array_keys(StaffAbsenceDay::CODES))],
             'start_time'         => ['nullable', 'date_format:H:i', 'required_with:end_time'],
             'end_time'           => ['nullable', 'date_format:H:i', 'required_with:start_time'],

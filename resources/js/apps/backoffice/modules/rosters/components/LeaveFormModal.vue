@@ -43,7 +43,42 @@
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-2 gap-3">
+                        <div v-if="!isEdit" class="flex gap-1 rounded-xl border border-slate-800 bg-slate-950 p-1 w-fit">
+                            <button type="button" class="rounded-lg px-3 py-1.5 text-xs font-medium transition" :class="form.mode === 'range' ? 'bg-slate-700 text-white' : 'text-slate-400'" @click="form.mode = 'range'">Periode</button>
+                            <button type="button" class="rounded-lg px-3 py-1.5 text-xs font-medium transition" :class="form.mode === 'days' ? 'bg-slate-700 text-white' : 'text-slate-400'" @click="form.mode = 'days'">Losse dagen</button>
+                        </div>
+
+                        <!-- Losse dagen: klik de dagen aan in de kalender -->
+                        <div v-if="form.mode === 'days' && !isEdit" class="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+                            <div class="mb-2 flex items-center justify-between">
+                                <button type="button" class="rounded-lg px-2 py-1 text-slate-300 hover:bg-slate-800" @click="moveMonth(-1)">‹</button>
+                                <span class="text-sm font-medium capitalize text-white">{{ monthLabel }}</span>
+                                <button type="button" class="rounded-lg px-2 py-1 text-slate-300 hover:bg-slate-800" @click="moveMonth(1)">›</button>
+                            </div>
+                            <div class="grid grid-cols-7 gap-1 text-center text-[11px] text-slate-500">
+                                <span v-for="d in ['ma','di','wo','do','vr','za','zo']" :key="d">{{ d }}</span>
+                            </div>
+                            <div class="mt-1 grid grid-cols-7 gap-1">
+                                <button
+                                    v-for="cell in calendarCells"
+                                    :key="cell.key"
+                                    type="button"
+                                    :disabled="!cell.date"
+                                    class="h-8 rounded-lg text-xs transition"
+                                    :class="!cell.date ? 'invisible' : form.dates.includes(cell.date)
+                                        ? 'bg-blue-600 font-semibold text-white'
+                                        : (cell.date === today ? 'border border-sky-500/50 text-slate-200 hover:bg-slate-800' : 'text-slate-300 hover:bg-slate-800')"
+                                    @click="toggleDate(cell.date)"
+                                >{{ cell.day }}</button>
+                            </div>
+                            <div class="mt-2 flex items-center justify-between text-[11px]">
+                                <span class="text-slate-400">{{ form.dates.length }} dag(en) gekozen</span>
+                                <button v-if="form.dates.length" type="button" class="text-slate-500 hover:text-slate-300" @click="form.dates = []">Wissen</button>
+                            </div>
+                            <p v-if="form.dates.length" class="mt-1 text-[11px] text-slate-500">{{ selectedLabel }}</p>
+                        </div>
+
+                        <div v-else class="grid grid-cols-2 gap-3">
                             <div>
                                 <label class="mb-1 block text-sm font-medium text-slate-300">Van *</label>
                                 <input v-model="form.start_date" type="date" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm text-white outline-none transition focus:border-sky-500" @change="syncEnd" />
@@ -113,7 +148,34 @@ const form = reactive({
     user_id: null, type: 'V', start_date: '', end_date: '',
     partial: false, start_time: '09:00', end_time: '13:00',
     reason: '', remove_from_shifts: true,
+    mode: 'range', dates: [],
 })
+
+// ─── Kalender voor losse dagen ──────────────────────────────────────────────
+const today = todayISO()
+const viewMonth = reactive({ y: new Date().getFullYear(), m: new Date().getMonth() })
+function iso(y, m, d) { return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}` }
+const monthLabel = computed(() => new Date(viewMonth.y, viewMonth.m, 1).toLocaleDateString('nl-BE', { month: 'long', year: 'numeric' }))
+const calendarCells = computed(() => {
+    const first = new Date(viewMonth.y, viewMonth.m, 1)
+    const lead = (first.getDay() + 6) % 7
+    const days = new Date(viewMonth.y, viewMonth.m + 1, 0).getDate()
+    const cells = []
+    for (let i = 0; i < lead; i++) cells.push({ key: 'e' + i, date: null, day: '' })
+    for (let d = 1; d <= days; d++) cells.push({ key: 'd' + d, date: iso(viewMonth.y, viewMonth.m, d), day: d })
+    return cells
+})
+function moveMonth(delta) {
+    const d = new Date(viewMonth.y, viewMonth.m + delta, 1)
+    viewMonth.y = d.getFullYear(); viewMonth.m = d.getMonth()
+}
+function toggleDate(date) {
+    if (!date) return
+    form.dates = form.dates.includes(date) ? form.dates.filter(d => d !== date) : [...form.dates, date].sort()
+}
+const selectedLabel = computed(() => form.dates
+    .map(d => new Date(d + 'T00:00:00').toLocaleDateString('nl-BE', { weekday: 'short', day: 'numeric', month: 'short' }))
+    .join(', '))
 
 function todayISO() {
     const d = new Date()
@@ -132,6 +194,10 @@ watch(() => props.open, (open) => {
     form.end_time   = l?.end_time ?? '13:00'
     form.reason     = l?.reason ?? ''
     form.remove_from_shifts = true
+    form.mode       = 'range'
+    form.dates      = []
+    const base = new Date((l?.start_date ?? todayISO()) + 'T00:00:00')
+    viewMonth.y = base.getFullYear(); viewMonth.m = base.getMonth()
 })
 
 function syncEnd() {
@@ -139,16 +205,21 @@ function syncEnd() {
 }
 
 const valid = computed(() =>
-    form.user_id && form.type && form.start_date && form.end_date && form.end_date >= form.start_date
+    form.user_id && form.type
+    && (form.mode === 'days' && !isEdit.value
+        ? form.dates.length > 0
+        : (form.start_date && form.end_date && form.end_date >= form.start_date))
     && (!form.partial || (form.start_time && form.end_time && form.start_time !== form.end_time)))
 
 function submitForm() {
     if (!valid.value) return
+    const multi = form.mode === 'days' && !isEdit.value
     emit('submit', {
         user_id: form.user_id,
         type: form.type,
-        start_date: form.start_date,
-        end_date: form.end_date,
+        start_date: multi ? null : form.start_date,
+        end_date: multi ? null : form.end_date,
+        ...(multi ? { dates: form.dates } : {}),
         start_time: form.partial ? form.start_time : null,
         end_time: form.partial ? form.end_time : null,
         reason: form.reason || null,

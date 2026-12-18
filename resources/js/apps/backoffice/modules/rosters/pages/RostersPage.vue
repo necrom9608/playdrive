@@ -1350,9 +1350,10 @@ async function handleLeaveSubmit(payload) {
         const res = activeLeave.value?.id
             ? await updateLeave(activeLeave.value.id, payload)
             : await createLeave(payload)
-        replaceLeave(res.data)
+        for (const item of (res.items || [res.data])) replaceLeave(item)
         leaveModalOpen.value = false
-        flash((activeLeave.value?.id ? 'Verlof bijgewerkt.' : 'Verlof toegevoegd.') + removedLabel(res.removed))
+        const n = res.items?.length || 1
+        flash((activeLeave.value?.id ? 'Verlof bijgewerkt.' : (n > 1 ? `${n} verlofperiodes toegevoegd.` : 'Verlof toegevoegd.')) + removedLabel(res.removed))
         if (weekDays.value.length) loadWeek()
     } catch (err) {
         leaveError.value = err?.data?.message || 'Opslaan mislukt.'
