@@ -42,3 +42,14 @@ export function storeHubToken(hubId, token) {
 export function syncHub(hubId, body) {
     return post(`/floor/power/hubs/${hubId}/sync`, body)
 }
+
+// ── Zaal sluiten: afsluit-checklist ─────────────────────────────────────────
+export function openClosingChecklist() {
+    return post('/closing-checklist/open')
+}
+export function setClosingCheck(runId, checkId, checked) {
+    return post(`/closing-checklist/${runId}/checks/${checkId}`, { checked })
+}
+export function completeClosingChecklist(runId, notes) {
+    return post(`/closing-checklist/${runId}/complete`, { notes })
+}

@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\Backoffice\BadgeTemplateController;
 use App\Http\Controllers\Api\Backoffice\BookingFormConfigController;
 use App\Http\Controllers\Api\Backoffice\CateringOptionController;
 use App\Http\Controllers\Api\Backoffice\CateringOptionProductController;
+use App\Http\Controllers\Api\Backoffice\ClosingChecklistController;
 use App\Http\Controllers\Api\Backoffice\EmailTemplateController as BackofficeEmailTemplateController;
 use App\Http\Controllers\Api\Backoffice\ImageProxyController;
 use App\Http\Controllers\Api\Backoffice\MailLogController;
@@ -75,6 +76,15 @@ Route::prefix('api/backoffice')->group(function () {
         Route::post('/pricing-engine/profiles/{profile}/rules/reorder', [PricingEngineController::class, 'reorderRules']);
         Route::put('/pricing-engine/rules/{rule}', [PricingEngineController::class, 'updateRule']);
         Route::delete('/pricing-engine/rules/{rule}', [PricingEngineController::class, 'deleteRule']);
+
+        // Afsluit-checklist: punten beheren + overzicht per avond
+        Route::get('/closing-checklist/items', [ClosingChecklistController::class, 'items']);
+        Route::post('/closing-checklist/items', [ClosingChecklistController::class, 'storeItem']);
+        Route::post('/closing-checklist/items/reorder', [ClosingChecklistController::class, 'reorder']);
+        Route::post('/closing-checklist/items/defaults', [ClosingChecklistController::class, 'defaults']);
+        Route::put('/closing-checklist/items/{item}', [ClosingChecklistController::class, 'updateItem']);
+        Route::delete('/closing-checklist/items/{item}', [ClosingChecklistController::class, 'destroyItem']);
+        Route::get('/closing-checklist/runs', [ClosingChecklistController::class, 'runs']);
 
         Route::get('/analytics/dashboard', [AnalyticsController::class, 'dashboard']);
         Route::get('/analytics/reporting', [AnalyticsController::class, 'reporting']);

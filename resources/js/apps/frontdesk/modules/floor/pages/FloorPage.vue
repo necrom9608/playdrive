@@ -19,14 +19,13 @@
                             {{ option.label }}
                         </button>
                     </div>
-                    <template v-if="power.hasHubs">
-                        <button type="button" class="head-btn" :disabled="!power.canControl || power.sequenceRunning" :title="powerHint" @click="openSequence('open')">
-                            <BoltIcon class="h-5 w-5 text-amber-300" /> Zaal openen
-                        </button>
-                        <button type="button" class="head-btn" :disabled="!power.canControl || power.sequenceRunning" :title="powerHint" @click="openSequence('close')">
-                            <PowerIcon class="h-5 w-5 text-slate-400" /> Zaal sluiten
-                        </button>
-                    </template>
+                    <button v-if="power.hasHubs" type="button" class="head-btn" :disabled="!power.canControl || power.sequenceRunning" :title="powerHint" @click="openSequence('open')">
+                        <BoltIcon class="h-5 w-5 text-amber-300" /> Zaal openen
+                    </button>
+                    <!-- Zaal sluiten: eerst de verplichte afsluit-checklist, daarna (als er stekkers zijn) de stroom -->
+                    <button type="button" class="head-btn" :disabled="power.sequenceRunning" title="Afsluit-checklist en zaal sluiten" @click="checklistOpen = true">
+                        <PowerIcon class="h-5 w-5 text-slate-400" /> Zaal sluiten
+                    </button>
                     <button type="button" class="head-btn" title="Stroom: hubs koppelen" @click="hubsOpen = true">
                         <Cog6ToothIcon class="h-5 w-5" />
                     </button>
@@ -108,6 +107,12 @@
             @close="sequenceOpen = false"
             @start="startSequence"
         />
+        <ClosingChecklistDialog
+            :open="checklistOpen"
+            :continue-label="power.hasHubs ? 'Verder: stroom uitzetten' : 'Afronden'"
+            @close="checklistOpen = false"
+            @completed="onChecklistCompleted"
+        />
         <PowerHubsDialog :open="hubsOpen" :now="localNow" @close="hubsOpen = false" />
 
         <teleport to="body">
@@ -143,6 +148,7 @@ import FloorSetupTile from '../components/FloorSetupTile.vue'
 import FloorSetupPanel from '../components/FloorSetupPanel.vue'
 import PowerSequenceDialog from '../components/PowerSequenceDialog.vue'
 import PowerHubsDialog from '../components/PowerHubsDialog.vue'
+import ClosingChecklistDialog from '../components/ClosingChecklistDialog.vue'
 import { useFloorStore } from '../stores/useFloorStore'
 import { usePowerStore } from '../stores/usePowerStore'
 import { formatWatts } from '../utils/floorState'
@@ -155,6 +161,7 @@ const serverNow = computed(() => localNow.value + floor.clockOffset)
 const sequenceOpen = ref(false)
 const sequenceMode = ref('open')
 const hubsOpen = ref(false)
+const checklistOpen = ref(false)
 let clock = null
 
 const zoneOptions = computed(() => [
@@ -218,6 +225,16 @@ function openSequence(mode) {
     if (!power.sequenceRunning) power.clearSequence()
     sequenceMode.value = mode
     sequenceOpen.value = true
+}
+
+/** Checklist afgerond: door naar de stroom (als er stekkers zijn), anders klaar. */
+function onChecklistCompleted() {
+    checklistOpen.value = false
+    if (power.hasHubs) {
+        openSequence('close')
+    } else {
+        floor.toast('Afsluit-checklist afgerond')
+    }
 }
 
 function startSequence() {

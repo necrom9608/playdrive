@@ -26,6 +26,7 @@ import EmailTemplatesPage from '../modules/email-templates/pages/EmailTemplatesP
 import PurchasesPage from '../modules/purchases/pages/PurchasesPage.vue'
 import PurchaseEditPage from '../modules/purchases/pages/PurchaseEditPage.vue'
 import TenantSettingsPage from '../modules/tenant-settings/pages/TenantSettingsPage.vue'
+import ClosingChecklistPage from '../modules/closing-checklist/pages/ClosingChecklistPage.vue'
 
 const routes = [
     { path: '/', name: 'backoffice.dashboard', component: DashboardPage },
@@ -57,6 +58,7 @@ const routes = [
     { path: '/rosters', name: 'backoffice.rosters', component: RostersPage },
     { path: '/devices', redirect: { name: 'backoffice.setups' } },
     { path: '/setups', name: 'backoffice.setups', component: SetupsPage },
+    { path: '/closing-checklist', name: 'backoffice.closing-checklist', component: ClosingChecklistPage },
     { path: '/purchases', name: 'backoffice.purchases', component: PurchasesPage },
     { path: '/purchases/new', name: 'backoffice.purchases.new', component: PurchaseEditPage },
     { path: '/purchases/:id(\\d+)', name: 'backoffice.purchases.edit', component: PurchaseEditPage },

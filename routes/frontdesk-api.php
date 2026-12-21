@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\Display\DeviceController as DisplayDeviceController
 use App\Http\Controllers\Api\Frontdesk\AgendaController;
 use App\Http\Controllers\Api\Frontdesk\AuthController;
 use App\Http\Controllers\Api\Frontdesk\CatalogController;
+use App\Http\Controllers\Api\Frontdesk\ClosingChecklistController;
 use App\Http\Controllers\Api\Frontdesk\FamilyController;
 use App\Http\Controllers\Api\Frontdesk\FloorController;
 use App\Http\Controllers\Api\Frontdesk\FloorPowerController;
@@ -116,6 +117,11 @@ Route::prefix('api/frontdesk')->group(function () {
         Route::post('/floor/groups/{deviceGroup}/switch', [FloorController::class, 'groupSwitch']);
         Route::post('/floor/groups/{deviceGroup}/pause', [FloorController::class, 'groupPause']);
         Route::post('/floor/shutdown-pcs', [FloorController::class, 'shutdownPcs']);
+
+        // Zaal sluiten: verplichte afsluit-checklist
+        Route::post('/closing-checklist/open', [ClosingChecklistController::class, 'open']);
+        Route::post('/closing-checklist/{closingChecklist}/checks/{check}', [ClosingChecklistController::class, 'check']);
+        Route::post('/closing-checklist/{closingChecklist}/complete', [ClosingChecklistController::class, 'complete']);
 
         // Zaal: slimme stekkers (DIRIGERA, via de kassa-app in het lokale netwerk)
         Route::get('/floor/power', [FloorPowerController::class, 'index']);
