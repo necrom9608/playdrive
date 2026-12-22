@@ -41,7 +41,7 @@ class EnergyTest extends TestCase
             DB::table('users')->insert(['id' => $id, 'tenant_id' => $id, 'name' => "Admin {$id}"]);
         }
 
-        foreach (['2026_12_22_100000_create_energy_tables', '2026_12_22_200000_add_warn_above_to_energy_meters'] as $migration) {
+        foreach (['2026_12_22_100000_create_energy_tables', '2026_12_22_200000_add_warn_above_to_energy_meters', '2026_12_22_300000_add_alarm_above_to_energy_meters'] as $migration) {
             Artisan::call('migrate', ['--path' => "database/migrations/{$migration}.php", '--force' => true]);
         }
     }
@@ -190,6 +190,41 @@ class EnergyTest extends TestCase
             ->assertJsonPath('meter.warn_above_w', null);
         // Grens wijzigen mag de kassa niet loskoppelen.
         $this->push($token, [])->assertOk();
+    }
+
+    public function test_alarm_limit_must_be_above_the_warning(): void
+    {
+        $token = $this->claim();
+        $save = fn (array $limits) => $this->loggedIn()->putJson('/api/backoffice/energy/meter', ['host' => '192.168.1.60', ...$limits]);
+
+        $save(['warn_above_w' => 15000, 'alarm_above_w' => 16000])->assertOk();
+        $this->loggedIn()->getJson('/api/frontdesk/energy/meter')->assertOk()
+            ->assertJsonPath('meter.warn_above_w', 15000)->assertJsonPath('meter.alarm_above_w', 16000);
+
+        $save(['warn_above_w' => 16000, 'alarm_above_w' => 16000])->assertUnprocessable()->assertJsonValidationErrors('alarm_above_w');
+        // Ook als maar één grens meegestuurd wordt.
+        $save(['warn_above_w' => 17000])->assertUnprocessable();
+        $save(['alarm_above_w' => 5])->assertUnprocessable();
+        $this->assertSame(15000, EnergyMeter::query()->first()->warn_above_w);
+
+        $save(['warn_above_w' => null, 'alarm_above_w' => 9000])->assertOk();
+        $save(['warn_above_w' => 9000, 'alarm_above_w' => null])->assertOk()->assertJsonPath('meter.alarm_above_w', null);
+        $this->push($token, [])->assertOk();
+    }
+
+    public function test_migration_gives_existing_meters_limits_but_keeps_a_chosen_one(): void
+    {
+        $path = ['--path' => 'database/migrations/2026_12_22_300000_add_alarm_above_to_energy_meters.php', '--force' => true];
+        Artisan::call('migrate:rollback', $path);
+        foreach ([1 => null, 2 => 9000, 3 => 20000] as $tenant => $warn) {
+            DB::table('energy_meters')->insert(['tenant_id' => $tenant, 'host' => '192.168.1.60', 'warn_above_w' => $warn]);
+        }
+        Artisan::call('migrate', $path);
+
+        $this->assertEquals(
+            [[15000, 16000], [9000, 16000], [20000, null]],
+            EnergyMeter::query()->orderBy('tenant_id')->get()->map(fn ($m) => [$m->warn_above_w, $m->alarm_above_w])->all(),
+        );
     }
 
     public function test_tenants_are_separated_and_login_is_required(): void

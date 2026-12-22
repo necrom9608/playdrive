@@ -113,10 +113,19 @@
                     <input id="energy-host" v-model.trim="host" type="text" maxlength="255" required class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-blue-500" placeholder="192.168.1.60" />
                     <p class="mt-1 text-xs text-slate-500">Geef de meter in je router best een vast adres. Wijzigt het toch, pas het dan hier aan; de kassa volgt vanzelf.</p>
                 </div>
-                <div>
-                    <label for="energy-limit" class="mb-1 block text-sm font-medium text-slate-300">Waarschuwen in de frontdesk boven (kW)</label>
-                    <input id="energy-limit" v-model="limitKw" type="number" min="0.1" max="1000" step="0.1" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-blue-500" placeholder="Leeg = geen waarschuwing" />
-                    <p v-if="latest" class="mt-1 text-xs text-slate-500">Laatste meting: {{ formatPower(latest.power_w) }}. Kijk in de grafiek hoe hoog een drukke dag gaat en kies iets daarboven.</p>
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <label for="energy-warn" class="mb-1 block text-sm font-medium text-slate-300">Waarschuwing boven (kW)</label>
+                        <input id="energy-warn" v-model="warnKw" type="number" min="0.1" max="1000" step="0.1" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-blue-500" placeholder="Leeg = geen waarschuwing" />
+                    </div>
+                    <div>
+                        <label for="energy-alarm" class="mb-1 block text-sm font-medium text-slate-300">Alarm met geluid boven (kW)</label>
+                        <input id="energy-alarm" v-model="alarmKw" type="number" min="0.1" max="1000" step="0.1" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-blue-500" placeholder="Leeg = geen alarm" />
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
+                        <p class="text-xs text-slate-500">Beide verschijnen bovenaan de frontdesk.<template v-if="latest"> Laatste meting: {{ formatPower(latest.power_w) }}.</template></p>
+                        <button type="button" class="rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800" @click="testAlarm">Alarmgeluid beluisteren</button>
+                    </div>
                 </div>
                 <div v-if="meter?.reader_name" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-slate-300">
                     <span>Uitgelezen door <strong class="text-white">{{ meter.reader_name }}</strong></span>
@@ -135,6 +144,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ModalDialog from '../../../components/ModalDialog.vue'
+import { playAlarmOnce, unlockAlarm } from '../../../../../shared/utils/alarmSound'
 import DayBars from '../components/DayBars.vue'
 import PowerCurve from '../components/PowerCurve.vue'
 import { fetchDay, fetchDays, fetchEnergy, releaseReader, saveMeter } from '../services/energyApi'
@@ -154,7 +164,8 @@ const days = ref([])
 const range = ref({ from: addDays(today(), -29), to: today() })
 const settingsOpen = ref(false)
 const host = ref('')
-const limitKw = ref('')
+const warnKw = ref('')
+const alarmKw = ref('')
 const saving = ref(false)
 const formError = ref('')
 let timer = null
@@ -214,9 +225,19 @@ function refresh() {
     ]))
 }
 
+const toKw = (watt) => (watt ? watt / 1000 : '')
+const toWatt = (kw) => (kw ? Math.round(kw * 1000) : null)
+
+async function testAlarm() {
+    await unlockAlarm()
+    playAlarmOnce()
+}
+
 function openSettings() {
     host.value = meter.value?.host ?? ''
-    limitKw.value = meter.value?.warn_above_w ? meter.value.warn_above_w / 1000 : ''
+    // Nieuwe meter: voorstel invullen. Bij een bestaande meter betekent leeg dat er geen grens is.
+    warnKw.value = meter.value ? toKw(meter.value.warn_above_w) : 15
+    alarmKw.value = meter.value ? toKw(meter.value.alarm_above_w) : 16
     formError.value = ''
     settingsOpen.value = true
 }
@@ -227,7 +248,8 @@ async function save() {
     try {
         meter.value = (await saveMeter({
             host: host.value,
-            warn_above_w: limitKw.value ? Math.round(limitKw.value * 1000) : null,
+            warn_above_w: toWatt(warnKw.value),
+            alarm_above_w: toWatt(alarmKw.value),
         })).meter
         settingsOpen.value = false
     } catch (e) {

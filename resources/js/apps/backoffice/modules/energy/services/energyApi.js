@@ -5,7 +5,7 @@ const base = '/api/backoffice/energy'
 export function fetchEnergy() {
     return apiFetch(base)
 }
-// { host, warn_above_w }
+// { host, warn_above_w, alarm_above_w }
 export function saveMeter(payload) {
     return apiFetch(`${base}/meter`, { method: 'PUT', body: JSON.stringify(payload) })
 }

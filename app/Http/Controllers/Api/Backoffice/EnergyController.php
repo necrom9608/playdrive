@@ -10,12 +10,14 @@ use App\Support\CurrentTenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Backoffice → Energie: verbruik nu, het verloop van een dag en het verbruik per dag.
  *
  *   GET    /energy                meter + laatste meting
- *   PUT    /energy/meter          {host, warn_above_w?}  meter instellen (warn_above_w: grens voor de frontdesk, null = geen)
+ *   PUT    /energy/meter          {host, warn_above_w?, alarm_above_w?}  meter instellen (grenzen voor de frontdesk: waarschuwing
+ *                                 en alarm met geluid, null = geen)
  *   DELETE /energy/meter/reader   kassa loskoppelen (metingen blijven bewaard)
  *   GET    /energy/day?date=      gemiddeld vermogen per 5 minuten
  *   GET    /energy/days?from=&to= verbruik per dag (max. 400 dagen)
@@ -48,12 +50,18 @@ class EnergyController extends Controller
         $data = $request->validate([
             'host'         => ['required', 'string', 'max:255', 'regex:/^[A-Za-z0-9.\-]+$/'],
             'warn_above_w' => ['sometimes', 'nullable', 'integer', 'min:100', 'max:1000000'],
+            'alarm_above_w' => ['sometimes', 'nullable', 'integer', 'min:100', 'max:1000000'],
         ], [
             'host.regex' => 'Geef een IP-adres (bv. 192.168.1.60) of hostnaam in, zonder http:// of poort.',
             'warn_above_w.*' => 'Geef een grens van minstens 0,1 kW in, of laat het veld leeg.',
+            'alarm_above_w.*' => 'Geef een alarmgrens van minstens 0,1 kW in, of laat het veld leeg.',
         ]);
 
-        $meter = EnergyMeter::query()->updateOrCreate(['tenant_id' => $currentTenant->id()], $data);
+        $meter = EnergyMeter::query()->firstOrNew(['tenant_id' => $currentTenant->id()])->fill($data);
+        if ($meter->warn_above_w !== null && $meter->alarm_above_w !== null && $meter->alarm_above_w <= $meter->warn_above_w) {
+            throw ValidationException::withMessages(['alarm_above_w' => 'De alarmgrens moet hoger zijn dan de grens voor de waarschuwing.']);
+        }
+        $meter->save();
 
         return response()->json(['meter' => $meter->toPublicArray()]);
     }
