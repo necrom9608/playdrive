@@ -37,7 +37,7 @@
                 </div>
                 <div class="grid grid-cols-1 gap-3 md:grid-cols-[auto_1fr]">
                     <Field label="Postcode">
-                        <input v-model="form.postal_code" type="text" class="input w-32" />
+                        <PostalCodeInput v-model="form.postal_code" v-model:city="form.city" :country="form.country" class="input w-32" />
                     </Field>
                     <Field label="Stad">
                         <input v-model="form.city" type="text" class="input" />
@@ -113,6 +113,7 @@
 import { computed, onMounted, ref } from 'vue'
 import Section from '../components/Section.vue'
 import Field from '../components/Field.vue'
+import PostalCodeInput from '@/shared/components/PostalCodeInput.vue'
 import { getInfo, updateInfo } from '../services/venueApi'
 
 const loading = ref(true)
@@ -195,7 +196,8 @@ async function save() {
 </script>
 
 <style scoped>
-.input {
+.input,
+:deep(.input) {
     width: 100%;
     border-radius: 0.75rem;
     border: 1px solid rgb(51 65 85);
@@ -205,5 +207,6 @@ async function save() {
     outline: none;
     transition: border-color 0.15s;
 }
-.input:focus { border-color: rgb(6 182 212); }
+.input:focus,
+:deep(.input:focus) { border-color: rgb(6 182 212); }
 </style>

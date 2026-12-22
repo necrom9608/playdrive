@@ -94,7 +94,7 @@
 
                 <label class="space-y-2">
                     <span class="text-sm font-medium text-slate-300">Postcode</span>
-                    <input v-model="form.postal_code" type="text" class="w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm text-white outline-none focus:border-sky-500">
+                    <PostalCodeInput v-model="form.postal_code" v-model:city="form.city" :country="form.country" class="w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm text-white outline-none focus:border-sky-500" />
                 </label>
 
                 <label class="space-y-2 md:col-span-2">
@@ -204,6 +204,7 @@
 
 <script setup>
 import { onMounted, ref } from 'vue'
+import PostalCodeInput from '@/shared/components/PostalCodeInput.vue'
 import { fetchTenantSettings, updateTenantSettings } from '../services/tenantSettingsApi'
 
 const loading = ref(false)

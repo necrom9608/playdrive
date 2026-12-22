@@ -153,7 +153,13 @@
                     <div class="mt-5 grid gap-5 md:grid-cols-[180px_minmax(0,1fr)]">
                         <label class="space-y-2 text-sm text-slate-300">
                             <span>Postcode</span>
-                            <input :value="localForm.postal_code" type="text" :class="fieldClass" @input="updateField('postal_code', $event.target.value)">
+                            <PostalCodeInput
+                                :model-value="localForm.postal_code"
+                                :city="localForm.city"
+                                :class="fieldClass"
+                                @update:model-value="updateField('postal_code', $event)"
+                                @update:city="updateField('city', $event)"
+                            />
                         </label>
 
                         <label class="space-y-2 text-sm text-slate-300">
@@ -257,6 +263,7 @@
 
 <script setup>
 import { computed, reactive, watch } from 'vue'
+import PostalCodeInput from '@/shared/components/PostalCodeInput.vue'
 
 const props = defineProps({
     form: { type: Object, required: true },

@@ -245,7 +245,7 @@
                         <div class="grid grid-cols-2 gap-3">
                             <div>
                                 <label class="block text-xs uppercase tracking-wider mb-1.5" style="color: var(--text-soft); opacity: 0.8;">Postcode</label>
-                                <input v-model="form.postal_code" type="text" class="website-input" placeholder="8000" autocomplete="postal-code" />
+                                <PostalCodeInput v-model="form.postal_code" v-model:city="form.municipality" class="website-input" placeholder="8000" autocomplete="postal-code" />
                             </div>
                             <div>
                                 <label class="block text-xs uppercase tracking-wider mb-1.5" style="color: var(--text-soft); opacity: 0.8;">Gemeente</label>
@@ -306,7 +306,7 @@
                             <div class="grid grid-cols-2 gap-3">
                                 <div>
                                     <label class="block text-xs uppercase tracking-wider mb-1.5" style="color: var(--text-soft); opacity: 0.8;">Postcode</label>
-                                    <input v-model="form.invoice_postal_code" type="text" class="website-input" placeholder="8000" />
+                                    <PostalCodeInput v-model="form.invoice_postal_code" v-model:city="form.invoice_city" class="website-input" placeholder="8000" />
                                 </div>
                                 <div>
                                     <label class="block text-xs uppercase tracking-wider mb-1.5" style="color: var(--text-soft); opacity: 0.8;">Stad</label>
@@ -391,6 +391,7 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import CalendarPicker from '../components/CalendarPicker.vue'
 import CounterInput from '../components/CounterInput.vue'
+import PostalCodeInput from '@/shared/components/PostalCodeInput.vue'
 import { fetchBookingFormSetup, submitReservation } from '../services/bookingFormApi'
 
 // ──────────────────────────────────────────────────────────────────────────────

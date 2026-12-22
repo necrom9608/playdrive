@@ -17,7 +17,14 @@
 
         <label class="space-y-2 text-sm text-slate-300">
             <span>Postcode</span>
-            <input :value="form.postal_code" type="text" :class="fieldClass" @input="update('postal_code', $event.target.value)">
+            <PostalCodeInput
+                :model-value="form.postal_code"
+                :city="form.city"
+                :country="form.country"
+                :class="fieldClass"
+                @update:model-value="update('postal_code', $event)"
+                @update:city="update('city', $event)"
+            />
         </label>
 
         <label class="space-y-2 text-sm text-slate-300">
@@ -33,6 +40,8 @@
 </template>
 
 <script setup>
+import PostalCodeInput from '@/shared/components/PostalCodeInput.vue'
+
 defineProps({
     form: { type: Object, required: true },
     fieldClass: { type: String, required: true },

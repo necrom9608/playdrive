@@ -95,7 +95,7 @@
                                 Postcode
                             </label>
 
-                            <input v-model="model.invoice_postal_code" type="text" :class="inputClass">
+                            <PostalCodeInput v-model="model.invoice_postal_code" v-model:city="model.invoice_city" :class="inputClass" />
                         </div>
 
                         <div>
@@ -133,6 +133,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import axios from '@/lib/http'
+import PostalCodeInput from '@/shared/components/PostalCodeInput.vue'
 import FormCard from '../fields/FormCard.vue'
 
 const model = defineModel({ type: Object, required: true })

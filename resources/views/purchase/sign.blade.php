@@ -240,6 +240,7 @@
         </a>
     </section>
 
+    @vite('resources/js/apps/purchase/sign.js')
     <script>
     (function () {
         var submitUrl = @json(url('/borderel/' . $token));

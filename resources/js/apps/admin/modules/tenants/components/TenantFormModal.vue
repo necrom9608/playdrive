@@ -76,7 +76,7 @@
                         <div class="grid gap-4 md:grid-cols-3">
                             <div>
                                 <label class="mb-1 block text-sm font-medium text-slate-300">Postcode</label>
-                                <input v-model="form.postal_code" type="text" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none transition focus:border-cyan-500" />
+                                <PostalCodeInput v-model="form.postal_code" v-model:city="form.city" :country="form.country" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none transition focus:border-cyan-500" />
                             </div>
                             <div>
                                 <label class="mb-1 block text-sm font-medium text-slate-300">Stad</label>
@@ -124,6 +124,7 @@
 
 <script setup>
 import { computed, reactive, watch } from 'vue'
+import PostalCodeInput from '@/shared/components/PostalCodeInput.vue'
 
 const props = defineProps({
     open: { type: Boolean, default: false },

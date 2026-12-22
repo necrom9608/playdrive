@@ -50,12 +50,12 @@
                         Postcode
                     </label>
 
-                    <input
+                    <PostalCodeInput
                         v-model="model.postal_code"
-                        type="text"
+                        v-model:city="model.municipality"
                         placeholder="8790"
                         class="w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500 shadow-sm transition focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-900"
-                    >
+                    />
                 </div>
 
                 <div>
@@ -76,6 +76,7 @@
 </template>
 
 <script setup>
+import PostalCodeInput from '@/shared/components/PostalCodeInput.vue'
 import FormCard from '../fields/FormCard.vue'
 
 const model = defineModel({ type: Object, required: true })

@@ -65,7 +65,7 @@
             <div class="grid grid-cols-3 gap-3">
               <input v-model="store.form.house_number" class="rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-3 text-white" placeholder="Nr">
               <input v-model="store.form.bus" class="rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-3 text-white" placeholder="Bus">
-              <input v-model="store.form.postal_code" class="rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-3 text-white" placeholder="Postcode">
+              <PostalCodeInput v-model="store.form.postal_code" v-model:city="store.form.city" class="rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-3 text-white" placeholder="Postcode" />
             </div>
             <input v-model="store.form.city" class="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-3 text-white" placeholder="Gemeente">
           </div>
@@ -102,6 +102,7 @@ import {
   KeyIcon,
   CheckCircleIcon,
 } from '@heroicons/vue/24/outline'
+import PostalCodeInput from '@/shared/components/PostalCodeInput.vue'
 import { useStaffProfileStore } from '../stores/profileStore'
 import { useStaffAuthStore } from '../stores/authStore'
 import { usePwaStore } from '../stores/pwaStore'

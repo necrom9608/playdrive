@@ -32,6 +32,8 @@ export default defineConfig(({ mode }) => {
                     'resources/js/apps/website/app.js',
                     // Portal
                     'resources/js/apps/portal/app.js',
+                    // Aankoopborderel (publieke ondertekenpagina)
+                    'resources/js/apps/purchase/sign.js',
                 ],
                 refresh: true,
             }),

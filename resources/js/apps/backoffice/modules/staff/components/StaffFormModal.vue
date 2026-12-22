@@ -131,9 +131,9 @@
 
                 <div>
                     <label class="mb-1 block text-sm font-medium text-slate-300">Postcode</label>
-                    <input
+                    <PostalCodeInput
                         v-model="form.postal_code"
-                        type="text"
+                        v-model:city="form.city"
                         class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none transition focus:border-blue-500"
                     />
                 </div>
@@ -192,6 +192,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import PostalCodeInput from '@/shared/components/PostalCodeInput.vue'
 import ModalDialog from '../../../components/ModalDialog.vue'
 
 const props = defineProps({

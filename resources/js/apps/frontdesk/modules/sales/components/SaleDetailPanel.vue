@@ -175,7 +175,7 @@
                         </label>
                         <label class="space-y-1">
                             <span class="text-xs text-slate-400">Postcode</span>
-                            <input v-model="invoiceForm.postal_code" type="text" class="inv-input">
+                            <PostalCodeInput v-model="invoiceForm.postal_code" v-model:city="invoiceForm.city" class="inv-input" />
                         </label>
                         <label class="space-y-1">
                             <span class="text-xs text-slate-400">Gemeente</span>
@@ -324,6 +324,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import axios from '@/lib/http'
+import PostalCodeInput from '@/shared/components/PostalCodeInput.vue'
 import { useSalesStore } from '../stores/useSalesStore.js'
 
 const store = useSalesStore()
@@ -632,7 +633,8 @@ async function confirmReceiptEmail() {
 </script>
 
 <style scoped>
-.inv-input {
+.inv-input,
+:deep(.inv-input) {
     width: 100%;
     border-radius: 1rem;
     border: 1px solid rgb(51 65 85);
@@ -642,5 +644,6 @@ async function confirmReceiptEmail() {
     color: white;
     outline: none;
 }
-.inv-input:focus { border-color: rgb(14 165 233); }
+.inv-input:focus,
+:deep(.inv-input:focus) { border-color: rgb(14 165 233); }
 </style>

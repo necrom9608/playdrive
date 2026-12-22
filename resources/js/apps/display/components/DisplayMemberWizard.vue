@@ -100,7 +100,7 @@
                                 </label>
                                 <label class="space-y-2 text-sm text-slate-300">
                                     <span>Postcode</span>
-                                    <input v-model="form.postal_code" type="text" :class="inputClass">
+                                    <PostalCodeInput v-model="form.postal_code" v-model:city="form.city" :class="inputClass" />
                                 </label>
                                 <label class="space-y-2 text-sm text-slate-300">
                                     <span>Gemeente</span>
@@ -148,6 +148,7 @@
 <script setup>
 import axios from 'axios'
 import { computed, reactive, ref, watch } from 'vue'
+import PostalCodeInput from '@/shared/components/PostalCodeInput.vue'
 import { getDisplayToken, getOrCreateDisplayUuid } from '../shared/device'
 
 const props = defineProps({
