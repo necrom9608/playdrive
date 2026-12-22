@@ -11,6 +11,7 @@ class OpeningException extends Model
         'tenant_id',
         'date',
         'is_open',
+        'allow_private',
         'open_from',
         'open_until',
         'label',
@@ -19,6 +20,7 @@ class OpeningException extends Model
     protected $casts = [
         'date'    => 'date',
         'is_open' => 'boolean',
+        'allow_private' => 'boolean',
     ];
 
     public function tenant(): BelongsTo

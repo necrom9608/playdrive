@@ -7,6 +7,7 @@ use App\Models\BookingFormEventTypeConfig;
 use App\Models\CateringOption;
 use App\Models\EventType;
 use App\Models\GiftVoucher;
+use App\Models\OpeningException;
 use App\Models\Registration;
 use App\Models\StayOption;
 use App\Models\Tenant;
@@ -187,7 +188,23 @@ class PublicSubmissionController extends Controller
             'invoice_postal_code' => ['nullable', 'string', 'max:10'],
             'invoice_city' => ['nullable', 'string', 'max:255'],
             'outside_opening_hours' => ['nullable', 'boolean'],
-        ])->after(function ($validator) use ($request) {
+        ])->after(function ($validator) use ($request, $tenantId) {
+            $date = $request->input('event_date');
+            if ($date && strtotime((string) $date) !== false) {
+                $closed = OpeningException::query()
+                    ->where('tenant_id', $tenantId)
+                    ->whereDate('date', date('Y-m-d', strtotime((string) $date)))
+                    ->where('is_open', false)
+                    ->where('allow_private', false)
+                    ->first();
+
+                if ($closed) {
+                    $validator->errors()->add('event_date', $closed->label
+                        ? "We zijn gesloten op deze dag ({$closed->label}). Kies een andere datum."
+                        : 'We zijn gesloten op deze dag. Kies een andere datum.');
+                }
+            }
+
             $children = (int) $request->input('participants_children', 0);
             $adults = (int) $request->input('participants_adults', 0);
             $supervisors = (int) $request->input('participants_supervisors', 0);

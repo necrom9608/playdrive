@@ -201,7 +201,7 @@
                                         ? 'bg-emerald-500/15 text-emerald-300'
                                         : 'bg-rose-500/15 text-rose-300'"
                                 >
-                                    {{ ex.is_open ? 'Open' : 'Gesloten' }}
+                                    {{ ex.is_open ? 'Open' : (ex.allow_private === false ? 'Volledig gesloten' : 'Gesloten · privé mogelijk') }}
                                 </span>
                             </td>
                             <td class="px-4 py-3 text-slate-400">

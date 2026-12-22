@@ -111,6 +111,8 @@ class BookingFormSetupController extends Controller
             ->map(fn ($e) => [
                 'date'       => $e->date?->format('Y-m-d'),
                 'is_open'    => $e->is_open,
+                // false = volledig gesloten: ook geen privéboeking mogelijk
+                'allow_private' => $e->is_open ? true : (bool) ($e->allow_private ?? true),
                 'open_from'  => $e->open_from,
                 'open_until' => $e->open_until,
                 'label'      => $e->label,

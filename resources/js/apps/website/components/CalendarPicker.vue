@@ -38,7 +38,7 @@
                 type="button"
                 class="calendar-day"
                 :class="dayClass(day)"
-                :disabled="day.isPast || day.isTooFar"
+                :disabled="day.isPast || day.isTooFar || day.fullyClosed"
                 :title="day.label"
                 @click="selectDay(day)"
             >
@@ -137,11 +137,14 @@ const daysInMonth = computed(() => {
             isPast:   date < today,
             isTooFar: date > new Date(today.getFullYear(), today.getMonth() + 6, today.getDate()),
             isOpen:   info.is_open,
+            fullyClosed: !info.is_open && info.allow_private === false,
             openFrom: info.open_from,
             openUntil: info.open_until,
             label:    info.is_open
                 ? `Open van ${info.open_from} tot ${info.open_until}`
-                : 'Gesloten',
+                : (!info.is_open && info.allow_private === false
+                    ? `Gesloten${info.label ? ` (${info.label})` : ''}, niet te reserveren`
+                    : 'Gesloten'),
         })
     }
 
@@ -167,6 +170,8 @@ function getHoursForDate(date) {
     if (exception) {
         return {
             is_open:    exception.is_open,
+            allow_private: exception.allow_private,
+            label:      exception.label,
             open_from:  exception.open_from,
             open_until: exception.open_until,
         }
@@ -203,7 +208,7 @@ function getSeasonKeyForDate(dateStr) {
 // ──────────────────────────────────────────────────────────────────────────────
 
 function dayClass(day) {
-    if (day.isPast || day.isTooFar) return 'calendar-day-disabled'
+    if (day.isPast || day.isTooFar || day.fullyClosed) return 'calendar-day-disabled'
     if (day.date === props.modelValue) return 'calendar-day-selected'
     if (day.isOpen) return 'calendar-day-open'
     return 'calendar-day-closed'
@@ -214,7 +219,7 @@ function dayClass(day) {
 // ──────────────────────────────────────────────────────────────────────────────
 
 function selectDay(day) {
-    if (day.isPast || day.isTooFar) return
+    if (day.isPast || day.isTooFar || day.fullyClosed) return
     emit('update:modelValue', day.date)
     emit('select', {
         date:      day.date,

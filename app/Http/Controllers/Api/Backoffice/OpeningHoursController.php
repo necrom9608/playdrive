@@ -107,6 +107,7 @@ class OpeningHoursController extends Controller
             'date'       => ['required', 'date'],
             'date_until' => ['nullable', 'date', 'after_or_equal:date'],
             'is_open'    => ['required', 'boolean'],
+            'allow_private' => ['nullable', 'boolean'],
             'open_from'  => ['nullable', 'date_format:H:i'],
             'open_until' => ['nullable', 'date_format:H:i'],
             'label'      => ['nullable', 'string', 'max:100'],
@@ -121,6 +122,8 @@ class OpeningHoursController extends Controller
 
         $values = [
             'is_open'    => $data['is_open'],
+            // Enkel relevant voor gesloten dagen: false = volledig gesloten, ook geen privéboeking.
+            'allow_private' => $data['is_open'] ? true : (bool) ($data['allow_private'] ?? true),
             'open_from'  => $data['is_open'] ? ($data['open_from'] ?? null) : null,
             'open_until' => $data['is_open'] ? ($data['open_until'] ?? null) : null,
             'label'      => $data['label'] ?? null,
@@ -193,6 +196,7 @@ class OpeningHoursController extends Controller
             'id'         => $e->id,
             'date'       => $e->date?->format('Y-m-d'),
             'is_open'    => $e->is_open,
+            'allow_private' => $e->allow_private ?? true,
             'open_from'  => $e->open_from,
             'open_until' => $e->open_until,
             'label'      => $e->label,

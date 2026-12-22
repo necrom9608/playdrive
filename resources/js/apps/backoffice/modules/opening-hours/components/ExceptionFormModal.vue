@@ -85,6 +85,14 @@
                             </div>
                         </div>
 
+                        <label v-if="!form.is_open" class="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-700 bg-slate-950 px-4 py-3">
+                            <input v-model="form.allow_private" type="checkbox" class="mt-0.5 h-4 w-4 accent-sky-500" />
+                            <span class="text-sm">
+                                <span class="block font-medium text-slate-200">Privéboekingen toelaten</span>
+                                <span class="block text-slate-400">Uitvinken bij bv. verbouwingen: dan kan niemand die dag reserveren, ook niet privé.</span>
+                            </span>
+                        </label>
+
                         <div v-if="form.is_open" class="grid gap-4 sm:grid-cols-2">
                             <div>
                                 <label class="mb-1 block text-sm font-medium text-slate-300">Open van</label>
@@ -144,6 +152,7 @@ const form = reactive({
     date_until: '',
     label:      '',
     is_open:    false,
+    allow_private: true,
     open_from:  '',
     open_until: '',
 })
@@ -160,6 +169,7 @@ watch(() => props.open, (open) => {
         form.date_until = ''
         form.label      = ''
         form.is_open    = false
+        form.allow_private = true
         form.open_from  = ''
         form.open_until = ''
     }
