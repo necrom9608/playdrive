@@ -113,6 +113,11 @@
                     <input id="energy-host" v-model.trim="host" type="text" maxlength="255" required class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-blue-500" placeholder="192.168.1.60" />
                     <p class="mt-1 text-xs text-slate-500">Geef de meter in je router best een vast adres. Wijzigt het toch, pas het dan hier aan; de kassa volgt vanzelf.</p>
                 </div>
+                <div>
+                    <label for="energy-limit" class="mb-1 block text-sm font-medium text-slate-300">Waarschuwen in de frontdesk boven (kW)</label>
+                    <input id="energy-limit" v-model="limitKw" type="number" min="0.1" max="1000" step="0.1" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-blue-500" placeholder="Leeg = geen waarschuwing" />
+                    <p v-if="latest" class="mt-1 text-xs text-slate-500">Laatste meting: {{ formatPower(latest.power_w) }}. Kijk in de grafiek hoe hoog een drukke dag gaat en kies iets daarboven.</p>
+                </div>
                 <div v-if="meter?.reader_name" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-slate-300">
                     <span>Uitgelezen door <strong class="text-white">{{ meter.reader_name }}</strong></span>
                     <button type="button" class="rounded-lg border border-red-800 px-3 py-2 text-xs font-medium text-red-300 transition hover:bg-red-950/40" @click="release">Loskoppelen</button>
@@ -149,6 +154,7 @@ const days = ref([])
 const range = ref({ from: addDays(today(), -29), to: today() })
 const settingsOpen = ref(false)
 const host = ref('')
+const limitKw = ref('')
 const saving = ref(false)
 const formError = ref('')
 let timer = null
@@ -210,6 +216,7 @@ function refresh() {
 
 function openSettings() {
     host.value = meter.value?.host ?? ''
+    limitKw.value = meter.value?.warn_above_w ? meter.value.warn_above_w / 1000 : ''
     formError.value = ''
     settingsOpen.value = true
 }
@@ -218,7 +225,10 @@ async function save() {
     saving.value = true
     formError.value = ''
     try {
-        meter.value = (await saveMeter(host.value)).meter
+        meter.value = (await saveMeter({
+            host: host.value,
+            warn_above_w: limitKw.value ? Math.round(limitKw.value * 1000) : null,
+        })).meter
         settingsOpen.value = false
     } catch (e) {
         formError.value = e.message || 'Bewaren mislukt.'

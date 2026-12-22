@@ -11,13 +11,14 @@ class EnergyMeter extends Model
     /** Zo lang zonder contact met de kassa-app = geen metingen meer. */
     public const OFFLINE_AFTER_MINUTES = 5;
 
-    protected $fillable = ['tenant_id', 'host', 'token_hash', 'reader_name', 'claimed_at', 'last_seen_at', 'last_error'];
+    protected $fillable = ['tenant_id', 'host', 'warn_above_w', 'token_hash', 'reader_name', 'claimed_at', 'last_seen_at', 'last_error'];
 
     protected $hidden = ['token_hash'];
 
     protected function casts(): array
     {
         return [
+            'warn_above_w' => 'integer',
             'claimed_at'   => 'datetime',
             'last_seen_at' => 'datetime',
         ];
@@ -49,6 +50,7 @@ class EnergyMeter extends Model
         return [
             'id'           => $this->id,
             'host'         => $this->host,
+            'warn_above_w' => $this->warn_above_w,
             'reader_name'  => $this->token_hash ? $this->reader_name : null,
             'claimed_at'   => $this->token_hash ? $this->claimed_at?->toIso8601String() : null,
             'last_seen_at' => $this->last_seen_at?->toIso8601String(),

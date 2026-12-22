@@ -15,7 +15,7 @@ use Illuminate\Support\Carbon;
  * Backoffice → Energie: verbruik nu, het verloop van een dag en het verbruik per dag.
  *
  *   GET    /energy                meter + laatste meting
- *   PUT    /energy/meter          {host}  meter instellen of adres wijzigen
+ *   PUT    /energy/meter          {host, warn_above_w?}  meter instellen (warn_above_w: grens voor de frontdesk, null = geen)
  *   DELETE /energy/meter/reader   kassa loskoppelen (metingen blijven bewaard)
  *   GET    /energy/day?date=      gemiddeld vermogen per 5 minuten
  *   GET    /energy/days?from=&to= verbruik per dag (max. 400 dagen)
@@ -46,9 +46,11 @@ class EnergyController extends Controller
         abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
 
         $data = $request->validate([
-            'host' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z0-9.\-]+$/'],
+            'host'         => ['required', 'string', 'max:255', 'regex:/^[A-Za-z0-9.\-]+$/'],
+            'warn_above_w' => ['sometimes', 'nullable', 'integer', 'min:100', 'max:1000000'],
         ], [
             'host.regex' => 'Geef een IP-adres (bv. 192.168.1.60) of hostnaam in, zonder http:// of poort.',
+            'warn_above_w.*' => 'Geef een grens van minstens 0,1 kW in, of laat het veld leeg.',
         ]);
 
         $meter = EnergyMeter::query()->updateOrCreate(['tenant_id' => $currentTenant->id()], $data);

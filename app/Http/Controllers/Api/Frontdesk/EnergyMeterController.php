@@ -13,14 +13,20 @@ use Illuminate\Support\Str;
  * Energiemeter (HomeWizard P1) aan een kassa toewijzen. Eén kassa leest de meter uit; een andere
  * kassa toewijzen trekt het token van de vorige in.
  *
- *   GET  /energy/meter         {meter} of {meter: null}
+ *   GET  /energy/meter         {meter, latest: {at, power_w}}  (meter null = niet ingesteld)
  *   POST /energy/meter/claim   {reader_name}  → {meter, token}  (het token is enkel hier zichtbaar)
  */
 class EnergyMeterController extends Controller
 {
     public function show(CurrentTenant $currentTenant): JsonResponse
     {
-        return response()->json(['meter' => $this->meter($currentTenant)?->toPublicArray()]);
+        $meter = $this->meter($currentTenant);
+        $latest = $meter?->readings()->orderByDesc('measured_at')->first();
+
+        return response()->json([
+            'meter'  => $meter?->toPublicArray(),
+            'latest' => $latest ? ['at' => $latest->measured_at->toIso8601String(), 'power_w' => $latest->power_w] : null,
+        ]);
     }
 
     public function claim(Request $request, CurrentTenant $currentTenant): JsonResponse

@@ -41,7 +41,9 @@ class EnergyTest extends TestCase
             DB::table('users')->insert(['id' => $id, 'tenant_id' => $id, 'name' => "Admin {$id}"]);
         }
 
-        Artisan::call('migrate', ['--path' => 'database/migrations/2026_12_22_100000_create_energy_tables.php', '--force' => true]);
+        foreach (['2026_12_22_100000_create_energy_tables', '2026_12_22_200000_add_warn_above_to_energy_meters'] as $migration) {
+            Artisan::call('migrate', ['--path' => "database/migrations/{$migration}.php", '--force' => true]);
+        }
     }
 
     protected function tearDown(): void
@@ -170,6 +172,24 @@ class EnergyTest extends TestCase
 
         Carbon::setTestNow('2026-12-22 12:06:00');
         $this->assertSame('offline', EnergyMeter::query()->first()->status());
+    }
+
+    public function test_frontdesk_gets_current_power_and_the_limit(): void
+    {
+        $token = $this->claim();
+        $this->loggedIn()->getJson('/api/frontdesk/energy/meter')->assertOk()
+            ->assertJsonPath('latest', null)->assertJsonPath('meter.warn_above_w', null);
+
+        $this->push($token, [['at' => now()->subMinute()->getTimestamp(), 'power_w' => 100], ['at' => now()->getTimestamp(), 'power_w' => 9200]])->assertOk();
+        $this->loggedIn()->putJson('/api/backoffice/energy/meter', ['host' => '192.168.1.60', 'warn_above_w' => 8000])->assertOk();
+        $this->loggedIn()->getJson('/api/frontdesk/energy/meter')->assertOk()
+            ->assertJsonPath('latest.power_w', 9200)->assertJsonPath('meter.warn_above_w', 8000)->assertJsonPath('meter.status', 'ok');
+
+        $this->loggedIn()->putJson('/api/backoffice/energy/meter', ['host' => '192.168.1.60', 'warn_above_w' => 5])->assertUnprocessable();
+        $this->loggedIn()->putJson('/api/backoffice/energy/meter', ['host' => '192.168.1.60', 'warn_above_w' => null])->assertOk()
+            ->assertJsonPath('meter.warn_above_w', null);
+        // Grens wijzigen mag de kassa niet loskoppelen.
+        $this->push($token, [])->assertOk();
     }
 
     public function test_tenants_are_separated_and_login_is_required(): void
