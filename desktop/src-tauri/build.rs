@@ -14,6 +14,9 @@ const COMMANDS: &[&str] = &[
     "dirigera_pair_finish",
     "dirigera_list_outlets",
     "dirigera_set_outlet",
+    "p1_read",
+    "p1_start",
+    "p1_status",
     "desktop_update_status",
     "desktop_update_install",
 ];

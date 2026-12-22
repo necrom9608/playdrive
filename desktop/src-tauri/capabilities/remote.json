@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "remote-playdrive",
-  "description": "De frontdesk draait vanaf playdrive.be: die pagina mag deze opdrachten van de kassa-app gebruiken (toestelnaam, RFID, stekkers, updates)",
+  "description": "De frontdesk draait vanaf playdrive.be: die pagina mag deze opdrachten van de kassa-app gebruiken (toestelnaam, RFID, stekkers, energiemeter, updates)",
   "windows": ["main", "display"],
   "remote": {
     "urls": ["https://playdrive.be/*", "https://*.playdrive.be/*", "http://playdrive.test/*"]
@@ -15,6 +15,9 @@
     "allow-dirigera-pair-finish",
     "allow-dirigera-list-outlets",
     "allow-dirigera-set-outlet",
+    "allow-p1-read",
+    "allow-p1-start",
+    "allow-p1-status",
     "allow-desktop-update-status",
     "allow-desktop-update-install"
   ]

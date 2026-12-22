@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\Backoffice\BookingFormConfigController;
 use App\Http\Controllers\Api\Backoffice\CateringOptionController;
 use App\Http\Controllers\Api\Backoffice\CateringOptionProductController;
 use App\Http\Controllers\Api\Backoffice\ClosingChecklistController;
+use App\Http\Controllers\Api\Backoffice\EnergyController;
 use App\Http\Controllers\Api\Backoffice\EmailTemplateController as BackofficeEmailTemplateController;
 use App\Http\Controllers\Api\Backoffice\ImageProxyController;
 use App\Http\Controllers\Api\Backoffice\MailLogController;
@@ -85,6 +86,13 @@ Route::prefix('api/backoffice')->group(function () {
         Route::put('/closing-checklist/items/{item}', [ClosingChecklistController::class, 'updateItem']);
         Route::delete('/closing-checklist/items/{item}', [ClosingChecklistController::class, 'destroyItem']);
         Route::get('/closing-checklist/runs', [ClosingChecklistController::class, 'runs']);
+
+        // Energie: verbruik van stroom en gas (HomeWizard P1, uitgelezen door de kassa-app)
+        Route::get('/energy', [EnergyController::class, 'show']);
+        Route::put('/energy/meter', [EnergyController::class, 'updateMeter']);
+        Route::delete('/energy/meter/reader', [EnergyController::class, 'releaseReader']);
+        Route::get('/energy/day', [EnergyController::class, 'day']);
+        Route::get('/energy/days', [EnergyController::class, 'days']);
 
         Route::get('/analytics/dashboard', [AnalyticsController::class, 'dashboard']);
         Route::get('/analytics/reporting', [AnalyticsController::class, 'reporting']);

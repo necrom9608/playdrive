@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\Device\DeviceGameController;
 use App\Http\Controllers\Api\Device\DevicePairingController;
 use App\Http\Controllers\Api\Device\DeviceRotationController;
 use App\Http\Controllers\Api\Device\DeviceSessionController;
+use App\Http\Controllers\Api\Energy\EnergyIngestController;
 use App\Http\Controllers\Api\Public\AccountRegistrationController;
 use App\Http\Controllers\Api\Public\BookingFormSetupController;
 use App\Http\Controllers\Api\Public\GameLinkController;
@@ -63,6 +64,10 @@ Route::post('/webhooks/resend', ResendWebhookController::class)->middleware('thr
 // Arcade-scores: playdrive-sync op de rhythm-server van een venue (Bearer-token per bron)
 //   token aanmaken: php artisan arcade:source <tenant> "<naam>"
 Route::post('/arcade/v1/sync', ArcadeSyncController::class)->middleware(['arcade.source', 'throttle:120,1']);
+
+// Energiemeter (HomeWizard P1): metingen van de kassa-app die de meter in het lokale netwerk uitleest
+//   token: Frontdesk → Zaal → tandwiel → Energiemeter
+Route::post('/energy/v1/readings', EnergyIngestController::class)->middleware(['throttle:energy-readings', 'energy.reader']);
 
 // Speelplek-info voor de QR-code (member-app) — publiek, enkel rate limiting
 Route::get('/public/setups/{code}', [SetupLandingController::class, 'json'])->middleware('throttle:60,1');

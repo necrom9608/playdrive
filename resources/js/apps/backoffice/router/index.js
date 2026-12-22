@@ -26,12 +26,14 @@ import EmailTemplatesPage from '../modules/email-templates/pages/EmailTemplatesP
 import PurchasesPage from '../modules/purchases/pages/PurchasesPage.vue'
 import PurchaseEditPage from '../modules/purchases/pages/PurchaseEditPage.vue'
 import TenantSettingsPage from '../modules/tenant-settings/pages/TenantSettingsPage.vue'
+import EnergyPage from '../modules/energy/pages/EnergyPage.vue'
 import ClosingChecklistPage from '../modules/closing-checklist/pages/ClosingChecklistPage.vue'
 
 const routes = [
     { path: '/', name: 'backoffice.dashboard', component: DashboardPage },
     { path: '/reporting', name: 'backoffice.reporting', component: ReportingPage },
     { path: '/daytotals', name: 'backoffice.daytotals', component: DayTotalsPage },
+    { path: '/energy', name: 'backoffice.energy', component: EnergyPage },
     { path: '/accounting', name: 'backoffice.accounting', component: AccountingPage },
     { path: '/catalog', name: 'backoffice.product-management', component: ProductManagementPage },
     { path: '/badges', name: 'backoffice.badges', component: BadgeCreatorPage },

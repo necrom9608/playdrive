@@ -21,6 +21,9 @@ class AppServiceProvider extends ServiceProvider
 
         $this->configurePurchaseSignLimits();
         $this->configurePlayerGameLimits();
+
+        // Energiemeter: eigen teller, want de Playscope-pc's achter hetzelfde IP-adres vullen de gedeelde.
+        RateLimiter::for('energy-readings', fn (Request $request) => Limit::perMinute(60)->by('energy|' . $request->ip()));
     }
 
     /**

@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\Frontdesk\AgendaController;
 use App\Http\Controllers\Api\Frontdesk\AuthController;
 use App\Http\Controllers\Api\Frontdesk\CatalogController;
 use App\Http\Controllers\Api\Frontdesk\ClosingChecklistController;
+use App\Http\Controllers\Api\Frontdesk\EnergyMeterController;
 use App\Http\Controllers\Api\Frontdesk\FamilyController;
 use App\Http\Controllers\Api\Frontdesk\FloorController;
 use App\Http\Controllers\Api\Frontdesk\FloorPowerController;
@@ -127,5 +128,9 @@ Route::prefix('api/frontdesk')->group(function () {
         Route::get('/floor/power', [FloorPowerController::class, 'index']);
         Route::post('/floor/power/hubs/{powerHub}/token', [FloorPowerController::class, 'storeToken']);
         Route::post('/floor/power/hubs/{powerHub}/sync', [FloorPowerController::class, 'sync']);
+
+        // Energiemeter (HomeWizard P1): deze kassa de meter laten uitlezen
+        Route::get('/energy/meter', [EnergyMeterController::class, 'show']);
+        Route::post('/energy/meter/claim', [EnergyMeterController::class, 'claim']);
     });
 });

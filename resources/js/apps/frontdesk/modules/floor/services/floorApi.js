@@ -43,6 +43,15 @@ export function syncHub(hubId, body) {
     return post(`/floor/power/hubs/${hubId}/sync`, body)
 }
 
+// ── Energiemeter (HomeWizard P1) ────────────────────────────────────────────
+export function fetchEnergyMeter() {
+    return apiFetch(url('/energy/meter'))
+}
+// → { meter, token }: het token is enkel hier zichtbaar en gaat naar de kassa-app
+export function claimEnergyMeter(readerName) {
+    return post('/energy/meter/claim', { reader_name: readerName })
+}
+
 // ── Zaal sluiten: afsluit-checklist ─────────────────────────────────────────
 export function openClosingChecklist() {
     return post('/closing-checklist/open')

@@ -1,6 +1,7 @@
 mod commands {
     pub mod config;
     pub mod dirigera;
+    pub mod p1;
     pub mod rfid;
     pub mod updater;
 }
@@ -21,6 +22,7 @@ use commands::dirigera::{
     dirigera_pair_start,
     dirigera_set_outlet,
 };
+use commands::p1::{self, p1_read, p1_start, p1_status, P1State};
 use commands::rfid::{cancel_rfid_scan, scan_rfid_once};
 use commands::updater::{self, desktop_update_install, desktop_update_status, UpdateState};
 use tauri::Manager;
@@ -34,6 +36,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(UpdateState::default())
+        .manage(P1State::default())
         .setup(|app| {
             let app_handle = app.handle().clone();
 
@@ -47,6 +50,9 @@ pub fn run() {
 
             // Tijdens de werking af en toe kijken (eerste keer na 10 min) en op de achtergrond downloaden.
             updater::spawn_background_checks(app_handle.clone());
+
+            // Energiemeter: verder uitlezen als deze kassa dat doet (los van de frontdesk-pagina).
+            p1::spawn_reader(app_handle.clone());
 
             if let Ok(Some(config)) = load_desktop_config_from_disk(&app_handle) {
                 let normalized = normalize_desktop_config(config);
@@ -89,6 +95,9 @@ pub fn run() {
             dirigera_pair_finish,
             dirigera_list_outlets,
             dirigera_set_outlet,
+            p1_read,
+            p1_start,
+            p1_status,
             desktop_update_status,
             desktop_update_install,
         ])

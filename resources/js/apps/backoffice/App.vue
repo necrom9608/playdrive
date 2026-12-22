@@ -18,6 +18,7 @@
 import { computed, markRaw, onMounted, ref, watch } from 'vue'
 import {
     BanknotesIcon,
+    BoltIcon,
     CakeIcon,
     CalculatorIcon,
     CalendarDaysIcon,
@@ -56,6 +57,7 @@ const navigation = [
     { label: 'Dashboard', to: '/', group: 'Inzichten', icon: HomeIcon },
     { label: 'Rapportering', to: '/reporting', group: 'Inzichten', icon: ChartBarIcon },
     { label: 'Dagtotalen', to: '/daytotals', group: 'Inzichten', icon: CalculatorIcon },
+    { label: 'Energie', to: '/energy', group: 'Inzichten', icon: BoltIcon },
     { label: 'Productbeheer', to: '/catalog', group: 'Verkoop', icon: CubeIcon },
     { label: 'Badge designer', to: '/badges', group: 'Verkoop', icon: IdentificationIcon },
     { label: 'Voucher types', to: '/voucher-templates', group: 'Verkoop', icon: TicketIcon },

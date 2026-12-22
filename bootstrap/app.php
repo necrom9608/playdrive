@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\AuthenticateArcadeSource;
+use App\Http\Middleware\AuthenticateEnergyReader;
 use App\Http\Middleware\AuthenticateVenueDevice;
 use App\Http\Middleware\RequireBackofficeAuth;
 use App\Http\Middleware\RequirePlaydriveCentralHost;
@@ -64,6 +65,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'public.api'          => ValidatePublicApiKey::class,
             'arcade.source'       => AuthenticateArcadeSource::class,
             'venue.device'        => AuthenticateVenueDevice::class,
+            'energy.reader'       => AuthenticateEnergyReader::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -5,8 +5,8 @@
             <div class="relative z-10 flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 shadow-2xl">
                 <div class="flex items-center justify-between border-b border-slate-800 px-6 py-4">
                     <div>
-                        <h2 class="text-lg font-semibold text-white">Stroom · hubs</h2>
-                        <p class="text-sm text-slate-400">IKEA DIRIGERA-hubs koppelen aan deze kassa.</p>
+                        <h2 class="text-lg font-semibold text-white">Stroom · hubs en energiemeter</h2>
+                        <p class="text-sm text-slate-400">IKEA DIRIGERA-hubs en de energiemeter koppelen aan deze kassa.</p>
                     </div>
                     <button type="button" class="rounded-xl p-2 text-slate-400 transition hover:bg-slate-800 hover:text-white" aria-label="Sluiten" @click="close">
                         <XMarkIcon class="h-5 w-5" />
@@ -55,6 +55,8 @@
                             <template v-else>{{ pairing.message }}</template>
                         </div>
                     </div>
+
+                    <EnergyMeterPanel />
                 </div>
             </div>
         </div>
@@ -64,6 +66,7 @@
 <script setup>
 import { computed } from 'vue'
 import { XMarkIcon } from '@heroicons/vue/24/outline'
+import EnergyMeterPanel from './EnergyMeterPanel.vue'
 import { usePowerStore } from '../stores/usePowerStore'
 
 const props = defineProps({
