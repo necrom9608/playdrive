@@ -1,11 +1,11 @@
 {
-    "version":  "0.3.3",
-    "notes":  "Playdrive Desktop 0.3.3",
-    "pub_date":  "2026-11-04T13:16:06Z",
+    "version":  "0.3.4",
+    "notes":  "Playdrive Desktop 0.3.4",
+    "pub_date":  "2026-12-22T10:39:58Z",
     "platforms":  {
                       "windows-x86_64":  {
-                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVjh0cnA3d0FYTDhsZDh3QloyaGhIR2lLdk1lbE4vTWs0dUNRWXh5QVVMNUhFb0RGSU5EeHZDMnBWMHpjM0lrTDFsa0NsaWVUYnZUclJINklVeitpL0VwMSt0bVcrWFFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkzNzk4MTY2CWZpbGU6UGxheWRyaXZlIERlc2t0b3BfMC4zLjNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMy4zClljUWFOdFpCd05jd1YxT2syOWREL3ZOWFJneDdPSU1SWTUwOEs2bGpxc2hKQmFiVzZhL0s4SDNrcWI0TkU0NDFGMUVjR0cvT0kzVUZvWldldlIvZ0R3PT0K",
-                                             "url":  "https://playdrive.be/desktop/Playdrive-Desktop-0.3.3-x64-setup.exe"
+                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVjh0cnA3d0FYTHd2TFRJcTdIVVBsRUZtU0FVNS8weVVLa282eTR5U0FzTFFrVXp0bFArTTV0OFRaa1ZGakhHRCtrMjJaT3BUMVRjQXpqSEVoQ25QWmJDQk5vVi84MlEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTM1OTk4CWZpbGU6UGxheWRyaXZlIERlc2t0b3BfMC4zLjRfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMy40CjZRbWN1NndDRWpCRWxpOHF4cEtpdTgzSWJDV1ROQVBJOVQ2NFJ5MlFodVRlVXBqdVNGZHVhb2tSV2pJOGpXOS9tL1lBOWMxT05BMkZaUEgwc3pCYUJRPT0K",
+                                             "url":  "https://playdrive.be/desktop/Playdrive-Desktop-0.3.4-x64-setup.exe"
                                          }
                   }
 }

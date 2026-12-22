@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-p1-start"
+description = "Enables the p1_start command without any pre-configured scope."
+commands.allow = ["p1_start"]
+
+[[permission]]
+identifier = "deny-p1-start"
+description = "Denies the p1_start command without any pre-configured scope."
+commands.deny = ["p1_start"]

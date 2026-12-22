@@ -237,6 +237,24 @@
           "markdownDescription": "Enables the open_configured_profile command without any pre-configured scope."
         },
         {
+          "description": "Enables the p1_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-p1-read",
+          "markdownDescription": "Enables the p1_read command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the p1_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-p1-start",
+          "markdownDescription": "Enables the p1_start command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the p1_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-p1-status",
+          "markdownDescription": "Enables the p1_status command without any pre-configured scope."
+        },
+        {
           "description": "Enables the reset_desktop_config command without any pre-configured scope.",
           "type": "string",
           "const": "allow-reset-desktop-config",
@@ -313,6 +331,24 @@
           "type": "string",
           "const": "deny-open-configured-profile",
           "markdownDescription": "Denies the open_configured_profile command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the p1_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-p1-read",
+          "markdownDescription": "Denies the p1_read command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the p1_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-p1-start",
+          "markdownDescription": "Denies the p1_start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the p1_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-p1-status",
+          "markdownDescription": "Denies the p1_status command without any pre-configured scope."
         },
         {
           "description": "Denies the reset_desktop_config command without any pre-configured scope.",
