@@ -98,6 +98,8 @@
 
             <CustomerSourcesCard :sources="report.customer_sources" :revenue="report.customer_source_revenue" :primary-label="primaryTitle" :comparison-label="comparisonTitle" />
 
+            <WebsiteVisitsCard :primary="report.primary_period" :comparison="report.comparison_period" :primary-label="primaryTitle" :comparison-label="comparisonTitle" />
+
             <div class="grid gap-4 xl:grid-cols-3">
                 <BreakdownTableCard
                     title="Categorieën"
@@ -157,6 +159,7 @@ import { formatCurrency, formatNumber } from '../../dashboard/utils/format'
 import ComparisonBarChart from '../components/ComparisonBarChart.vue'
 import CustomerSourcesCard from '../components/CustomerSourcesCard.vue'
 import PeriodPicker from '../components/PeriodPicker.vue'
+import WebsiteVisitsCard from '../components/WebsiteVisitsCard.vue'
 import { currentYear, deltaPercent, isUsableDate, periodTitle } from '../utils/periods'
 
 const FIELD = 'flex flex-col gap-1.5 text-xs text-slate-400'

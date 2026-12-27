@@ -38,6 +38,7 @@ use App\Http\Controllers\Api\Backoffice\MailAssistantController;
 use App\Http\Controllers\Api\Backoffice\PrivatePurchaseController;
 use App\Http\Controllers\Api\Backoffice\TenantSettingsController;
 use App\Http\Controllers\Api\Backoffice\VoucherTemplateController;
+use App\Http\Controllers\Api\Backoffice\WebsiteVisitsController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('api/backoffice')->group(function () {
@@ -96,6 +97,7 @@ Route::prefix('api/backoffice')->group(function () {
 
         Route::get('/analytics/dashboard', [AnalyticsController::class, 'dashboard']);
         Route::get('/analytics/reporting', [AnalyticsController::class, 'reporting']);
+        Route::get('/analytics/website-visits', WebsiteVisitsController::class);
         Route::get('/day-totals', [DayTotalsController::class, 'index']);
         Route::get('/day-totals/export', [DayTotalsController::class, 'export']);
 
