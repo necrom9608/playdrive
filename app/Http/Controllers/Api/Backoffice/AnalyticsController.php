@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Backoffice;
 
 use App\Http\Controllers\Controller;
+use App\Domain\Analytics\ReportingPeriods;
 use App\Domain\Display\OpeningHoursToday;
 use App\Models\OpeningHour;
 use App\Models\Order;
@@ -17,9 +18,16 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class AnalyticsController extends Controller
 {
+    /** Netto-omzet van een order in SQL; zelfde regel als netRevenueValue(). */
+    private const NET_REVENUE_SQL = 'CASE WHEN COALESCE(refund_amount,0) > 0 AND total_incl_vat >= 0 THEN total_incl_vat - refund_amount ELSE total_incl_vat END';
+
+    /** Oude (Loyverse-)verkopen zonder gekoppeld product tonen hun categorie van toen. */
+    private const CATEGORY_SQL = "COALESCE(pc.name, oi.legacy_category, 'Onbekend')";
+
     /**
      * Backoffice-dashboard.
      *
@@ -206,7 +214,7 @@ class AnalyticsController extends Controller
             ->whereNull('cancelled_at')
             ->whereBetween('paid_at', [$start, $end])
             ->selectRaw('DATE(paid_at) as day_key')
-            ->selectRaw('SUM(CASE WHEN COALESCE(refund_amount,0) > 0 AND total_incl_vat >= 0 THEN total_incl_vat - refund_amount ELSE total_incl_vat END) as revenue')
+            ->selectRaw('SUM(' . self::NET_REVENUE_SQL . ') as revenue')
             ->selectRaw('COUNT(*) as order_count')
             ->groupByRaw('DATE(paid_at)')
             ->get()
@@ -409,17 +417,23 @@ class AnalyticsController extends Controller
         ];
     }
 
+    /**
+     * Rapportering: één periode, eventueel naast een vergelijkingsperiode.
+     * Alle meetwaarden zitten in de staven, zodat het scherm zonder nieuwe aanvraag kan wisselen.
+     */
     public function reporting(Request $request, CurrentTenant $currentTenant): JsonResponse
     {
         abort_if(! $currentTenant->exists(), 422, 'Geen tenant gevonden voor rapportering.');
 
         $validated = $request->validate([
+            'period' => ['nullable', Rule::in(ReportingPeriods::TYPES)],
+            'year' => ['nullable', 'integer', 'between:2000,2100'],
+            'number' => ['nullable', 'integer', 'between:1,12'],
             'start_date' => ['nullable', 'date_format:Y-m-d'],
             'end_date' => ['nullable', 'date_format:Y-m-d'],
+            'compare_mode' => ['nullable', Rule::in(ReportingPeriods::COMPARE_MODES)],
             'compare_start_date' => ['nullable', 'date_format:Y-m-d'],
             'compare_end_date' => ['nullable', 'date_format:Y-m-d'],
-            'compare_mode' => ['nullable', 'string', 'max:50'],
-            'metric' => ['nullable', 'string', 'max:50'],
             'source' => ['nullable', 'string', 'max:50'],
             'payment_method' => ['nullable', 'string', 'max:50'],
             'holiday_key' => ['nullable', 'string', 'max:50'],
@@ -427,136 +441,40 @@ class AnalyticsController extends Controller
             'holiday_compare_year' => ['nullable', 'integer'],
         ]);
 
+        $tenantId = $currentTenant->id();
         $filters = [
             'source' => $validated['source'] ?? null,
             'payment_method' => $validated['payment_method'] ?? null,
         ];
 
-        $metric = $validated['metric'] ?? 'revenue';
-        [$primaryPeriod, $comparisonPeriod] = $this->resolvePeriods($validated);
+        $periods = ReportingPeriods::fromInput($validated, now());
+        $start = Carbon::parse($periods->fullStart->toDateString())->startOfDay();
+        $end = Carbon::parse($periods->end->toDateString())->endOfDay();
+        $compareStart = $periods->hasComparison() ? Carbon::parse($periods->compareStart->toDateString())->startOfDay() : null;
+        $compareEnd = $periods->hasComparison() ? Carbon::parse($periods->compareEnd->toDateString())->endOfDay() : null;
 
         return response()->json([
             'data' => [
-                'metric' => $metric,
-                'primary_period' => $primaryPeriod,
-                'comparison_period' => $comparisonPeriod,
+                'primary_period' => $periods->primaryToArray(),
+                'comparison_period' => $periods->comparisonToArray(),
                 'summary' => [
-                    'primary' => $this->buildPeriodSummary(
-                        $currentTenant->id(),
-                        Carbon::parse($primaryPeriod['start'])->startOfDay(),
-                        Carbon::parse($primaryPeriod['end'])->endOfDay(),
-                        $filters
-                    ),
-                    'comparison' => $this->buildPeriodSummary(
-                        $currentTenant->id(),
-                        Carbon::parse($comparisonPeriod['start'])->startOfDay(),
-                        Carbon::parse($comparisonPeriod['end'])->endOfDay(),
-                        $filters
+                    'primary' => $this->buildPeriodSummary($tenantId, $start, $end, $filters),
+                    'comparison' => $compareStart ? $this->buildPeriodSummary($tenantId, $compareStart, $compareEnd, $filters) : null,
+                ],
+                'chart' => [
+                    'granularity' => $periods->granularity(),
+                    'buckets' => $periods->buckets(
+                        $this->dailyTotals($tenantId, $start, $end, $filters),
+                        $compareStart ? $this->dailyTotals($tenantId, $compareStart, $compareEnd, $filters) : []
                     ),
                 ],
-                'series' => [
-                    'primary' => $this->buildOrderSeries(
-                        $currentTenant->id(),
-                        Carbon::parse($primaryPeriod['start'])->startOfDay(),
-                        Carbon::parse($primaryPeriod['end'])->endOfDay(),
-                        $metric,
-                        $filters
-                    ),
-                    'comparison' => $this->buildOrderSeries(
-                        $currentTenant->id(),
-                        Carbon::parse($comparisonPeriod['start'])->startOfDay(),
-                        Carbon::parse($comparisonPeriod['end'])->endOfDay(),
-                        $metric,
-                        $filters
-                    ),
-                ],
-                'category_breakdown' => $this->categoryBreakdown(
-                    $currentTenant->id(),
-                    Carbon::parse($primaryPeriod['start'])->startOfDay(),
-                    Carbon::parse($primaryPeriod['end'])->endOfDay(),
-                    12,
-                    $filters
-                ),
-                'top_products' => $this->topProducts(
-                    $currentTenant->id(),
-                    Carbon::parse($primaryPeriod['start'])->startOfDay(),
-                    Carbon::parse($primaryPeriod['end'])->endOfDay(),
-                    12,
-                    $filters
-                ),
-                'reservation_overview' => $this->reservationOverview(
-                    $currentTenant->id(),
-                    Carbon::parse($primaryPeriod['start'])->startOfDay(),
-                    Carbon::parse($primaryPeriod['end'])->endOfDay()
-                ),
-                'source_breakdown' => $this->sourceBreakdown(
-                    $currentTenant->id(),
-                    Carbon::parse($primaryPeriod['start'])->startOfDay(),
-                    Carbon::parse($primaryPeriod['end'])->endOfDay(),
-                    $filters
-                ),
+                'category_breakdown' => $this->categoryBreakdown($tenantId, $start, $end, 12, $filters),
+                'top_products' => $this->topProducts($tenantId, $start, $end, 12, $filters),
+                'reservation_overview' => $this->reservationOverview($tenantId, $start, $end),
+                'source_breakdown' => $this->sourceBreakdown($tenantId, $start, $end, $filters),
                 'holiday_options' => SchoolHolidayCalendar::options(),
             ],
         ]);
-    }
-
-    protected function resolvePeriods(array $validated): array
-    {
-        $holidayKey = $validated['holiday_key'] ?? null;
-        $holidayYear = isset($validated['holiday_year']) ? (int) $validated['holiday_year'] : null;
-        $holidayCompareYear = isset($validated['holiday_compare_year']) ? (int) $validated['holiday_compare_year'] : null;
-
-        if ($holidayKey && $holidayYear && $holidayCompareYear) {
-            $primaryHoliday = SchoolHolidayCalendar::find($holidayKey, $holidayYear);
-            $comparisonHoliday = SchoolHolidayCalendar::find($holidayKey, $holidayCompareYear);
-
-            if ($primaryHoliday && $comparisonHoliday) {
-                return [
-                    $primaryHoliday,
-                    $comparisonHoliday,
-                ];
-            }
-        }
-
-        $start = isset($validated['start_date'])
-            ? Carbon::createFromFormat('Y-m-d', $validated['start_date'])->startOfDay()
-            : now()->startOfMonth();
-
-        $end = isset($validated['end_date'])
-            ? Carbon::createFromFormat('Y-m-d', $validated['end_date'])->endOfDay()
-            : now()->endOfDay();
-
-        $compareMode = $validated['compare_mode'] ?? 'previous_period';
-
-        if (! empty($validated['compare_start_date']) && ! empty($validated['compare_end_date'])) {
-            $compareStart = Carbon::createFromFormat('Y-m-d', $validated['compare_start_date'])->startOfDay();
-            $compareEnd = Carbon::createFromFormat('Y-m-d', $validated['compare_end_date'])->endOfDay();
-        } else {
-            $days = max($start->diffInDays($end), 0) + 1;
-
-            if ($compareMode === 'same_period_last_year') {
-                $compareStart = $start->copy()->subYear();
-                $compareEnd = $end->copy()->subYear();
-            } else {
-                $compareEnd = $start->copy()->subDay()->endOfDay();
-                $compareStart = $compareEnd->copy()->subDays($days - 1)->startOfDay();
-            }
-        }
-
-        return [
-            [
-                'label' => sprintf('%s t.e.m. %s', $start->format('d/m/Y'), $end->format('d/m/Y')),
-                'start' => $start->toDateString(),
-                'end' => $end->toDateString(),
-                'days' => $start->diffInDays($end) + 1,
-            ],
-            [
-                'label' => sprintf('%s t.e.m. %s', $compareStart->format('d/m/Y'), $compareEnd->format('d/m/Y')),
-                'start' => $compareStart->toDateString(),
-                'end' => $compareEnd->toDateString(),
-                'days' => $compareStart->diffInDays($compareEnd) + 1,
-            ],
-        ];
     }
 
     protected function buildPeriodSummary(int $tenantId, Carbon $start, Carbon $end, array $filters = []): array
@@ -600,7 +518,7 @@ class AnalyticsController extends Controller
         return [
             'start' => $start->toDateString(),
             'end' => $end->toDateString(),
-            'days' => $start->diffInDays($end) + 1,
+            'days' => ReportingPeriods::dayCount($start, $end),
             'revenue' => $revenue,
             'order_count' => $orderCount,
             'avg_order_value' => $avgOrderValue,
@@ -617,57 +535,37 @@ class AnalyticsController extends Controller
         ];
     }
 
-    protected function buildOrderSeries(int $tenantId, Carbon $start, Carbon $end, string $metric = 'revenue', array $filters = []): array
+    /**
+     * Omzet, orders en items per dag, gegroepeerd in SQL. Dagen zonder verkoop ontbreken.
+     *
+     * @return array<string, array{revenue: float, orders: int, items: float}>
+     */
+    protected function dailyTotals(int $tenantId, Carbon $start, Carbon $end, array $filters = []): array
     {
-        $orders = $this->basePaidOrdersQuery($tenantId, $filters)
+        $items = DB::table('order_items as oi')
+            ->join('orders as o', 'o.id', '=', 'oi.order_id')
+            ->where('o.tenant_id', $tenantId)
+            ->where('o.status', Order::STATUS_PAID)
+            ->whereNull('o.cancelled_at')
+            ->whereBetween('o.paid_at', [$start, $end])
+            ->when(! empty($filters['source']), fn ($q) => $q->where('o.source', $filters['source']))
+            ->when(! empty($filters['payment_method']), fn ($q) => $q->where('o.payment_method', $filters['payment_method']))
+            ->selectRaw('DATE(o.paid_at) as day_key, SUM(oi.quantity) as quantity_sum')
+            ->groupByRaw('DATE(o.paid_at)')
+            ->pluck('quantity_sum', 'day_key');
+
+        return $this->basePaidOrdersQuery($tenantId, $filters)
             ->whereBetween('paid_at', [$start, $end])
-            ->get(['id', 'paid_at', 'total_incl_vat', 'refund_amount']);
-
-        $itemCounts = [];
-        if ($metric === 'items') {
-            $itemCounts = DB::table('order_items as oi')
-                ->join('orders as o', 'o.id', '=', 'oi.order_id')
-                ->where('o.tenant_id', $tenantId)
-                ->where('o.status', Order::STATUS_PAID)
-                ->whereNull('o.cancelled_at')
-                ->whereBetween('o.paid_at', [$start, $end])
-                ->when(! empty($filters['source']), fn ($q) => $q->where('o.source', $filters['source']))
-                ->when(! empty($filters['payment_method']), fn ($q) => $q->where('o.payment_method', $filters['payment_method']))
-                ->selectRaw('DATE(o.paid_at) as date_key, SUM(oi.quantity) as quantity_sum')
-                ->groupByRaw('DATE(o.paid_at)')
-                ->pluck('quantity_sum', 'date_key')
-                ->all();
-        }
-
-        $days = [];
-        $cursor = $start->copy()->startOfDay();
-        $index = 1;
-
-        while ($cursor->lte($end)) {
-            $sameDayOrders = $orders->filter(fn (Order $order) => optional($order->paid_at)?->isSameDay($cursor));
-
-            $value = match ($metric) {
-                'orders' => $sameDayOrders->count(),
-                'avg_order_value' => $sameDayOrders->count() > 0
-                    ? round((float) $sameDayOrders->sum(fn (Order $order) => $this->netRevenueValue($order)) / $sameDayOrders->count(), 2)
-                    : 0,
-                'items' => round((float) ($itemCounts[$cursor->toDateString()] ?? 0), 2),
-                default => round((float) $sameDayOrders->sum(fn (Order $order) => $this->netRevenueValue($order)), 2),
-            };
-
-            $days[] = [
-                'index' => $index,
-                'date' => $cursor->toDateString(),
-                'label' => $cursor->translatedFormat('D d/m'),
-                'weekday' => $cursor->translatedFormat('l'),
-                'value' => $value,
-            ];
-
-            $cursor->addDay();
-            $index++;
-        }
-
-        return $days;
+            ->selectRaw('DATE(paid_at) as day_key, SUM(' . self::NET_REVENUE_SQL . ') as revenue, COUNT(*) as order_count')
+            ->groupByRaw('DATE(paid_at)')
+            ->toBase()
+            ->get()
+            ->mapWithKeys(fn ($row) => [(string) $row->day_key => [
+                'revenue' => (float) $row->revenue,
+                'orders' => (int) $row->order_count,
+                'items' => (float) ($items[$row->day_key] ?? 0),
+            ]])
+            ->all();
     }
 
     protected function paymentBreakdown(int $tenantId, Carbon $start, Carbon $end): array
@@ -706,10 +604,10 @@ class AnalyticsController extends Controller
             ->whereBetween('o.paid_at', [$start, $end])
             ->when(! empty($filters['source']), fn ($q) => $q->where('o.source', $filters['source']))
             ->when(! empty($filters['payment_method']), fn ($q) => $q->where('o.payment_method', $filters['payment_method']))
-            ->selectRaw("COALESCE(pc.name, 'Onbekend') as category_label")
+            ->selectRaw(self::CATEGORY_SQL . ' as category_label')
             ->selectRaw('SUM(oi.line_total_incl_vat) as revenue')
             ->selectRaw('SUM(oi.quantity) as quantity')
-            ->groupByRaw("COALESCE(pc.name, 'Onbekend')")
+            ->groupByRaw(self::CATEGORY_SQL)
             ->orderByDesc('revenue')
             ->limit($limit)
             ->get();
@@ -734,10 +632,10 @@ class AnalyticsController extends Controller
             ->leftJoin('products as p', 'p.id', '=', 'oi.product_id')
             ->leftJoin('product_categories as pc', 'pc.id', '=', 'p.product_category_id')
             ->selectRaw('oi.name as product_name')
-            ->selectRaw("COALESCE(pc.name, 'Onbekend') as category_label")
+            ->selectRaw(self::CATEGORY_SQL . ' as category_label')
             ->selectRaw('SUM(oi.quantity) as quantity')
             ->selectRaw('SUM(oi.line_total_incl_vat) as revenue')
-            ->groupBy('oi.name', 'pc.name')
+            ->groupByRaw('oi.name, ' . self::CATEGORY_SQL)
             ->orderByDesc('revenue')
             ->limit($limit)
             ->get();

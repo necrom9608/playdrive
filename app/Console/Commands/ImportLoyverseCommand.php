@@ -5,19 +5,53 @@ namespace App\Console\Commands;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\Tenant;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use RuntimeException;
 
+/**
+ * Zet de Loyverse-export (bonnen + bonlijnen) om naar orders met source = 'loyverse'.
+ *
+ *   php artisan playdrive:import-loyverse bonnen.csv lijnen.csv --dry-run
+ *   php artisan playdrive:import-loyverse bonnen.csv lijnen.csv --until=JJJJ-MM-DD
+ *
+ * - Bedragen zijn netto (na korting); het ordertotaal is altijd de som van de orderlijnen.
+ * - Een restitutie is in Loyverse een aparte, negatieve bon. Ze krijgt geen refund_amount, anders
+ *   zou het verkoopscherm ze een tweede keer aftrekken.
+ * - Bonnen worden herkend op bonnummer: opnieuw draaien werkt bij en verdubbelt niets.
+ * - Alles of niets: bij een fout wordt de hele import teruggedraaid.
+ */
 class ImportLoyverseCommand extends Command
 {
+    private const SOURCE = 'loyverse';
+
+    private const VAT_RATES = [0.0, 6.0, 12.0, 21.0];
+
+    /** Periode van de overgang van Loyverse naar Playdrive, voor de vergelijking per dag. */
+    private const OVERLAP = ['2026-03-15', '2026-04-15'];
+
+    private const REQUIRED_COLUMNS = [
+        'orders' => ['source', 'source_reference'],
+        'order_items' => ['source', 'source_reference', 'legacy_category', 'legacy_article_number'],
+    ];
+
+    private const RECEIPT_COLUMNS = [
+        'Datum', 'Bon nummer', 'Bon soort', 'Netto-omzet', 'Betaalwijzen', 'Omschrijving', 'POS', 'Winkel', 'Naam medewerker', 'Status',
+    ];
+
+    private const ITEM_COLUMNS = ['Bon nummer', 'Categorie', 'Art.nr.', 'Artikel', 'Aantal', 'Netto-omzet', 'Btw'];
+
     protected $signature = 'playdrive:import-loyverse
         {receipts : Pad naar receipts CSV}
         {items : Pad naar receipts-by-item CSV}
+        {--until= : Laatste dag die geïmporteerd wordt (JJJJ-MM-DD), verplicht bij een echte import}
         {--tenant=1 : Tenant ID}
-        {--dry-run : Alleen simuleren, niets opslaan}';
+        {--dry-run : Alleen controleren en tellen, schrijft niets}
+        {--force : Niet om bevestiging vragen}';
 
     protected $description = 'Importeer Loyverse receipts en receipt-items naar Playdrive';
 
@@ -79,228 +113,343 @@ class ImportLoyverseCommand extends Command
 
     public function handle(): int
     {
+        try {
+            return $this->import();
+        } catch (RuntimeException $e) {
+            // Databasefouten zijn ook RuntimeExceptions; de transactie is dan al teruggedraaid.
+            $this->error($e->getMessage());
+            $this->error('Er werd niets geïmporteerd.');
+
+            return self::FAILURE;
+        }
+    }
+
+    protected function import(): int
+    {
         $tenantId = (int) $this->option('tenant');
         $dryRun = (bool) $this->option('dry-run');
+        $until = $this->untilDate($dryRun);
+        $tenant = Tenant::query()->find($tenantId) ?? throw new RuntimeException("Tenant {$tenantId} bestaat niet.");
 
-        $receiptsPath = $this->argument('receipts');
-        $itemsPath = $this->argument('items');
+        $this->line("Zaak: {$tenant->name} (tenant {$tenantId})");
+        $this->line('Laatste importdag: ' . ($until?->format('d/m/Y') ?? 'geen (volledig bestand)'));
 
-        if (! is_file($receiptsPath)) {
-            $this->error("Receipts bestand niet gevonden: {$receiptsPath}");
-            return self::FAILURE;
+        $blockers = $this->databaseProblems();
+        foreach ($blockers as $problem) {
+            $dryRun ? $this->warn("Let op: {$problem}") : $this->error($problem);
+        }
+        if ($blockers && ! $dryRun) {
+            throw new RuntimeException('De database is niet klaar voor de import.');
         }
 
-        if (! is_file($itemsPath)) {
-            $this->error("Items bestand niet gevonden: {$itemsPath}");
-            return self::FAILURE;
+        $itemsByReceipt = [];
+        foreach ($this->readCsv($this->argument('items'), self::ITEM_COLUMNS) as $row) {
+            $itemsByReceipt[trim((string) $row['Bon nummer'])][] = $row;
         }
-
-        $receipts = $this->readCsvAssoc($receiptsPath);
-        $items = $this->readCsvAssoc($itemsPath);
-
-        if ($receipts->isEmpty()) {
-            $this->error('Receipts CSV is leeg.');
-            return self::FAILURE;
-        }
-
-        if ($items->isEmpty()) {
-            $this->error('Items CSV is leeg.');
-            return self::FAILURE;
-        }
-
-        $itemsByReceipt = $items->groupBy(fn (array $row) => trim((string) ($row['Bon nummer'] ?? '')));
 
         $productMaps = $this->buildProductMaps($tenantId);
-
-        $stats = [
-            'orders_created' => 0,
-            'orders_updated' => 0,
-            'items_created' => 0,
-            'items_matched' => 0,
-            'items_unmatched' => 0,
-            'refund_orders' => 0,
-            'cancelled_orders' => 0,
-        ];
-
         $unmatched = [];
+        $all = [];
+        foreach ($this->readCsv($this->argument('receipts'), self::RECEIPT_COLUMNS) as $row) {
+            $number = trim((string) $row['Bon nummer']);
 
-        $runner = function () use (
-            $tenantId,
-            $receipts,
-            $itemsByReceipt,
-            $productMaps,
-            &$stats,
-            &$unmatched
-        ) {
-            $bar = $this->output->createProgressBar($receipts->count());
-            $bar->start();
-
-            foreach ($receipts as $receiptRow) {
-                $receiptNumber = trim((string) ($receiptRow['Bon nummer'] ?? ''));
-
-                if ($receiptNumber === '') {
-                    $bar->advance();
-                    continue;
-                }
-
-                $receiptItems = $itemsByReceipt->get($receiptNumber, collect());
-
-                [$order, $wasRecentlyCreated] = $this->upsertOrder($tenantId, $receiptRow);
-
-                if ($wasRecentlyCreated) {
-                    $stats['orders_created']++;
-                } else {
-                    $stats['orders_updated']++;
-                }
-
-                $order->items()->delete();
-
-                $sortOrder = 1;
-
-                foreach ($receiptItems as $itemRow) {
-                    $match = $this->findMatchingProduct(
-                        $productMaps,
-                        (string) ($itemRow['Artikel'] ?? ''),
-                        (string) ($itemRow['Categorie'] ?? '')
-                    );
-
-                    if ($match) {
-                        $stats['items_matched']++;
-                    } else {
-                        $stats['items_unmatched']++;
-                        $unmatchedKey = trim((string) ($itemRow['Categorie'] ?? '')) . ' :: ' . trim((string) ($itemRow['Artikel'] ?? ''));
-                        $unmatched[$unmatchedKey] = ($unmatched[$unmatchedKey] ?? 0) + 1;
-                    }
-
-                    $rawQuantity = $this->toInt($itemRow['Aantal'] ?? 1);
-                    $vatRate = $this->determineVatRate($itemRow);
-                    $lineTotalIncl = $this->toMoney($itemRow['Bruto-omzet'] ?? 0);
-                    $unitPriceIncl = $this->calculateUnitPriceInclVat($itemRow, $rawQuantity);
-
-                    $orderItem = new OrderItem();
-                    $orderItem->order_id = $order->id;
-                    $orderItem->product_id = $match?->id;
-                    $orderItem->name = trim((string) ($itemRow['Artikel'] ?? 'Onbekend artikel'));
-                    $orderItem->quantity = $rawQuantity;
-                    $orderItem->vat_rate = $vatRate;
-                    $orderItem->unit_price_incl_vat = abs($unitPriceIncl);
-                    $orderItem->unit_price_excl_vat = abs($this->calculateExclVat($unitPriceIncl, (float) $vatRate));
-                    $orderItem->line_total_incl_vat = $lineTotalIncl;
-                    $orderItem->line_subtotal_excl_vat = $this->calculateExclVat($lineTotalIncl, (float) $vatRate);
-                    $orderItem->line_vat = $this->toMoney(
-                        $orderItem->line_total_incl_vat - $orderItem->line_subtotal_excl_vat
-                    );
-                    $orderItem->sort_order = $sortOrder++;
-                    $orderItem->source = 'loyverse';
-                    $orderItem->source_reference = $this->buildItemSourceReference($itemRow);
-                    $orderItem->legacy_category = $this->normalizeNullableString($itemRow['Categorie'] ?? null);
-                    $orderItem->legacy_article_number = $this->normalizeNullableString($itemRow['Art.nr.'] ?? null);
-                    $orderItem->save();
-
-                    $stats['items_created']++;
-                }
-
-                if ($order->refund_amount && $order->refund_amount > 0) {
-                    $stats['refund_orders']++;
-                }
-
-                if ($order->status === Order::STATUS_CANCELLED) {
-                    $stats['cancelled_orders']++;
-                }
-
-                $bar->advance();
+            if ($number === '') {
+                continue;
+            }
+            if (isset($all[$number])) {
+                throw new RuntimeException("Bon {$number} staat dubbel in het bestand.");
             }
 
-            $bar->finish();
-        };
+            $all[$number] = $this->mapReceipt($tenantId, $number, $row, $itemsByReceipt[$number] ?? [], $productMaps);
+        }
+
+        if (! $all) {
+            throw new RuntimeException('Het bestand met bonnen is leeg.');
+        }
+
+        $receipts = $until
+            ? array_filter($all, fn (array $receipt) => $receipt['date']->lte($until->copy()->endOfDay()))
+            : $all;
+
+        $existing = Order::query()
+            ->where('tenant_id', $tenantId)
+            ->where('source', self::SOURCE)
+            ->pluck('id', 'source_reference')
+            ->all();
+
+        $this->showYears($receipts);
+        $this->showOverlap($tenantId, $all, $until);
+
+        $updates = count(array_intersect_key($receipts, $existing));
+        $this->line(sprintf('Nieuwe bonnen: %d · al aanwezig (worden bijgewerkt): %d · na de einddatum (niet mee): %d', count($receipts) - $updates, $updates, count($all) - count($receipts)));
+
+        $leftBehind = count(array_diff_key($existing, $receipts));
+        if ($leftBehind > 0) {
+            $this->warn("In Playdrive staan {$leftBehind} Loyverse-bonnen die buiten deze import vallen. Die blijven staan.");
+        }
+
+        foreach ($receipts as $receipt) {
+            foreach ($receipt['items'] as $item) {
+                if (! $item['product_id']) {
+                    $key = ($item['legacy_category'] ?? '-') . ' :: ' . $item['name'];
+                    $unmatched[$key] = ($unmatched[$key] ?? 0) + 1;
+                }
+            }
+        }
+        if ($unmatched) {
+            arsort($unmatched);
+            $this->newLine();
+            $this->line('Artikels zonder gekoppeld product (tonen hun oude categorie):');
+            $this->table(['Categorie :: Artikel', 'Aantal lijnen'], array_map(null, array_keys(array_slice($unmatched, 0, 100)), array_slice($unmatched, 0, 100)));
+        }
 
         if ($dryRun) {
-            DB::beginTransaction();
+            $this->info('Proefimport voltooid. Er werd niets opgeslagen.');
 
-            try {
-                $runner();
-                DB::rollBack();
-                $this->newLine(2);
-                $this->warn('Dry run voltooid. Er werd niets opgeslagen.');
-            } catch (\Throwable $e) {
-                DB::rollBack();
-                throw $e;
-            }
-        } else {
-            $runner();
-            $this->newLine(2);
-            $this->info('Import voltooid.');
+            return self::SUCCESS;
         }
 
-        $this->table(
-            ['Metric', 'Waarde'],
-            [
-                ['Orders aangemaakt', $stats['orders_created']],
-                ['Orders bijgewerkt', $stats['orders_updated']],
-                ['Items aangemaakt', $stats['items_created']],
-                ['Items gematcht met product', $stats['items_matched']],
-                ['Items zonder productmatch', $stats['items_unmatched']],
-                ['Refund orders', $stats['refund_orders']],
-                ['Cancelled orders', $stats['cancelled_orders']],
-            ]
-        );
+        if (! $this->option('force') && ! $this->confirm(count($receipts) . " bonnen t.e.m. {$until->format('d/m/Y')} importeren voor {$tenant->name}?")) {
+            $this->warn('Import geannuleerd. Er werd niets opgeslagen.');
 
-        if (! empty($unmatched)) {
-            arsort($unmatched);
-
-            $this->newLine();
-            $this->warn('Niet-gematchte items:');
-
-            $rows = [];
-            foreach ($unmatched as $label => $count) {
-                $rows[] = [$label, $count];
-            }
-
-            $this->table(['Categorie :: Artikel', 'Aantal lijnen'], array_slice($rows, 0, 100));
+            return self::FAILURE;
         }
+
+        DB::transaction(fn () => $this->write($tenantId, $receipts, $existing));
+
+        $this->newLine();
+        $this->info('Import voltooid: ' . count($receipts) . ' bonnen.');
 
         return self::SUCCESS;
     }
 
-    protected function upsertOrder(int $tenantId, array $row): array
+    protected function untilDate(bool $dryRun): ?Carbon
     {
-        $receiptNumber = trim((string) ($row['Bon nummer'] ?? ''));
+        $value = $this->option('until');
+
+        if (! $value) {
+            return $dryRun ? null : throw new RuntimeException('Geef de laatste importdag mee, bijvoorbeeld --until=2026-03-27.');
+        }
+
+        $date = Carbon::hasFormat($value, 'Y-m-d') ? Carbon::createFromFormat('Y-m-d', $value)->startOfDay() : null;
+
+        // 31 februari zou anders stil 3 maart worden.
+        if ($date?->toDateString() !== $value) {
+            throw new RuntimeException("Ongeldige datum '{$value}'. Gebruik JJJJ-MM-DD.");
+        }
+
+        return $date;
+    }
+
+    /** Redenen waarom een echte import nu niet (veilig) kan. */
+    protected function databaseProblems(): array
+    {
+        $problems = [];
+
+        foreach (self::REQUIRED_COLUMNS as $table => $columns) {
+            foreach (array_diff($columns, Schema::getColumnListing($table)) as $column) {
+                $problems[] = "kolom {$table}.{$column} ontbreekt (draai eerst de migraties).";
+            }
+        }
+
+        if (in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) {
+            if (str_contains(strtolower(Schema::getColumnType('order_items', 'quantity', true)), 'unsigned')) {
+                $problems[] = 'order_items.quantity kan geen negatief aantal bewaren, nodig voor restituties (draai eerst de migraties).';
+            }
+
+            $engines = DB::table('information_schema.tables')
+                ->where('table_schema', DB::getDatabaseName())
+                ->whereIn('table_name', ['orders', 'order_items'])
+                ->selectRaw('table_name as name, engine as engine')
+                ->pluck('engine', 'name');
+
+            foreach ($engines as $table => $engine) {
+                if (strtolower((string) $engine) !== 'innodb') {
+                    $problems[] = "tabel {$table} gebruikt {$engine}: een mislukte import kan daar niet teruggedraaid worden.";
+                }
+            }
+        }
+
+        return $problems;
+    }
+
+    /** @return array{date: Carbon, order: array, items: array} */
+    protected function mapReceipt(int $tenantId, string $number, array $row, array $itemRows, array $productMaps): array
+    {
+        $date = $this->parseDate($row['Datum']) ?? throw new RuntimeException("Bon {$number} heeft geen datum.");
         $status = $this->mapOrderStatus($row);
-        $paidAt = $this->parseDate($row['Datum'] ?? null);
-        $paymentMethod = $this->mapPaymentMethod($row['Betaalwijzen'] ?? null);
-        $grossTotal = $this->toMoney($row['Bruto-omzet'] ?? 0);
-        $vatTotal = $this->toMoney($row['Btw'] ?? 0);
-        $subtotal = $this->toMoney($grossTotal - $vatTotal);
-        $isRefund = Str::lower(trim((string) ($row['Bon soort'] ?? ''))) === 'restitutie';
+        $total = $this->toMoney($row['Netto-omzet']);
 
-        $order = Order::query()->firstOrNew([
-            'tenant_id' => $tenantId,
-            'source' => 'loyverse',
-            'source_reference' => $receiptNumber,
-        ]);
+        $items = [];
+        foreach ($itemRows as $index => $itemRow) {
+            $items[] = $this->mapItem($itemRow, $index + 1, $productMaps);
+        }
 
-        $wasRecentlyCreated = ! $order->exists;
+        $itemTotal = round(array_sum(array_column($items, 'line_total_incl_vat')), 2);
+        if (abs($itemTotal - $total) > 0.004) {
+            throw new RuntimeException("Bon {$number}: de lijnen ({$itemTotal}) kloppen niet met het bontotaal ({$total}).");
+        }
 
-        $order->tenant_id = $tenantId;
-        $order->registration_id = null;
-        $order->status = $status;
-        $order->source = 'loyverse';
-        $order->source_reference = $receiptNumber;
-        $order->subtotal_excl_vat = $subtotal;
-        $order->total_vat = $vatTotal;
-        $order->total_incl_vat = $grossTotal;
-        $order->payment_method = $paymentMethod;
-        $order->invoice_requested = false;
-        $order->paid_at = $status === Order::STATUS_PAID ? $paidAt : null;
-        $order->cancelled_at = $status === Order::STATUS_CANCELLED ? $paidAt : null;
-        $order->refund_amount = $isRefund ? abs($grossTotal) : null;
-        $order->refund_method = $isRefund ? $paymentMethod : null;
-        $order->refunded_at = $isRefund ? $paidAt : null;
-        $order->refund_reason = $isRefund ? 'Loyverse legacy import' : null;
-        $order->notes = $this->buildOrderNotes($row);
-        $order->save();
+        return [
+            'date' => $date,
+            'order' => [
+                'tenant_id' => $tenantId,
+                'registration_id' => null,
+                'status' => $status,
+                'source' => self::SOURCE,
+                'source_reference' => $number,
+                'subtotal_excl_vat' => round(array_sum(array_column($items, 'line_subtotal_excl_vat')), 2),
+                'total_vat' => round(array_sum(array_column($items, 'line_vat')), 2),
+                'total_incl_vat' => $total,
+                'payment_method' => $this->mapPaymentMethod($row['Betaalwijzen']),
+                'invoice_requested' => false,
+                'paid_at' => $status === Order::STATUS_PAID ? $date : null,
+                'cancelled_at' => $status === Order::STATUS_CANCELLED ? $date : null,
+                'refund_amount' => null,
+                'refund_method' => null,
+                'refunded_at' => null,
+                'refund_reason' => null,
+                'notes' => $this->buildOrderNotes($row),
+            ],
+            'items' => $items,
+        ];
+    }
 
-        return [$order, $wasRecentlyCreated];
+    protected function mapItem(array $row, int $sortOrder, array $productMaps): array
+    {
+        $name = trim((string) $row['Artikel']) ?: 'Onbekend artikel';
+        $quantity = $this->toInt($row['Aantal'] ?? 1);
+        $vatRate = $this->determineVatRate($row);
+        $total = $this->toMoney($row['Netto-omzet']);
+        $subtotal = $this->calculateExclVat($total, $vatRate);
+        $unitPrice = abs($this->toMoney($total / max(abs($quantity), 1)));
+
+        return [
+            'product_id' => $this->findMatchingProduct($productMaps, $name, (string) $row['Categorie'])?->id,
+            'name' => $name,
+            'quantity' => $quantity,
+            'vat_rate' => $vatRate,
+            'unit_price_incl_vat' => $unitPrice,
+            'unit_price_excl_vat' => $this->calculateExclVat($unitPrice, $vatRate),
+            'line_total_incl_vat' => $total,
+            'line_subtotal_excl_vat' => $subtotal,
+            'line_vat' => $this->toMoney($total - $subtotal),
+            'sort_order' => $sortOrder,
+            'source' => self::SOURCE,
+            'source_reference' => $this->buildItemSourceReference($row),
+            'legacy_category' => $this->normalizeCategory($row['Categorie']),
+            'legacy_article_number' => $this->normalizeNullableString($row['Art.nr.']),
+        ];
+    }
+
+    protected function write(int $tenantId, array $receipts, array $existing): void
+    {
+        $bar = $this->output->createProgressBar(count($receipts));
+        $bar->start();
+
+        foreach ($receipts as $number => $receipt) {
+            $order = isset($existing[$number]) ? Order::query()->findOrFail($existing[$number]) : new Order();
+            $order->fill($receipt['order'])->save();
+
+            if (isset($existing[$number])) {
+                $order->items()->delete();
+            }
+            foreach ($receipt['items'] as $item) {
+                OrderItem::query()->create(['order_id' => $order->id] + $item);
+            }
+
+            $bar->advance();
+        }
+
+        $bar->finish();
+        $this->newLine();
+
+        // Nog binnen de transactie: klopt wat er staat met het bestand? Anders alles terug.
+        $orders = Order::query()->where('tenant_id', $tenantId)->where('source', self::SOURCE)
+            ->pluck('total_incl_vat', 'source_reference')->all();
+        $stored = array_intersect_key($orders, $receipts);
+        $expected = array_sum(array_map(fn (array $receipt) => $receipt['order']['total_incl_vat'], $receipts));
+
+        if (count($stored) !== count($receipts) || abs(array_sum(array_map('floatval', $stored)) - $expected) > 0.01) {
+            throw new RuntimeException('Controle na het wegschrijven klopt niet met het bestand.');
+        }
+    }
+
+    protected function showYears(array $receipts): void
+    {
+        $years = [];
+        foreach ($receipts as $receipt) {
+            $year = $receipt['date']->format('Y');
+            $years[$year] ??= ['paid' => 0, 'net' => 0.0, 'cancelled' => 0];
+
+            if ($receipt['order']['status'] === Order::STATUS_CANCELLED) {
+                $years[$year]['cancelled']++;
+                continue;
+            }
+
+            $years[$year]['paid']++;
+            $years[$year]['net'] += $receipt['order']['total_incl_vat'];
+        }
+        ksort($years);
+
+        $rows = [];
+        foreach ($years as $year => $data) {
+            $rows[] = [$year, $data['paid'], $this->euro($data['net']), $data['cancelled']];
+        }
+        $rows[] = ['Totaal', array_sum(array_column($years, 'paid')), $this->euro(array_sum(array_column($years, 'net'))), array_sum(array_column($years, 'cancelled'))];
+
+        $this->newLine();
+        $this->table(['Jaar', 'Bonnen', 'Netto-omzet', 'Geannuleerd (telt niet mee)'], $rows);
+    }
+
+    /** Loyverse naast Playdrive, dag per dag, om de overgangsdag te kiezen. */
+    protected function showOverlap(int $tenantId, array $all, ?Carbon $until): void
+    {
+        [$from, $to] = self::OVERLAP;
+        $days = [];
+
+        foreach ($all as $receipt) {
+            $day = $receipt['date']->toDateString();
+            if ($day >= $from && $day <= $to && $receipt['order']['status'] === Order::STATUS_PAID) {
+                $days[$day]['loyverse'][] = $receipt['order']['total_incl_vat'];
+            }
+        }
+
+        Order::query()
+            ->where('tenant_id', $tenantId)
+            ->where('status', Order::STATUS_PAID)
+            ->whereNull('cancelled_at')
+            ->where(fn ($q) => $q->whereNull('source')->orWhere('source', '!=', self::SOURCE))
+            ->whereBetween('paid_at', ["{$from} 00:00:00", "{$to} 23:59:59"])
+            ->get(['paid_at', 'total_incl_vat', 'refund_amount'])
+            ->each(function (Order $order) use (&$days) {
+                $days[$order->paid_at->toDateString()]['playdrive'][] = (float) $order->total_incl_vat - (float) $order->refund_amount;
+            });
+
+        $rows = [];
+        for ($day = Carbon::parse($from); $day->toDateString() <= $to; $day->addDay()) {
+            $loyverse = $days[$day->toDateString()]['loyverse'] ?? [];
+            $playdrive = $days[$day->toDateString()]['playdrive'] ?? [];
+            $rows[] = [
+                $day->locale('nl')->isoFormat('dd DD/MM/YYYY'),
+                count($loyverse) ?: '-', $loyverse ? $this->euro(array_sum($loyverse)) : '-',
+                count($playdrive) ?: '-', $playdrive ? $this->euro(array_sum($playdrive)) : '-',
+                match (true) {
+                    ! $loyverse => '',
+                    $until && $day->gt($until) => 'niet geïmporteerd',
+                    (bool) $playdrive => 'BEIDE',
+                    default => '',
+                },
+            ];
+        }
+
+        $this->line('Overgang van Loyverse naar Playdrive, per dag:');
+        $this->table(['Dag', 'Loyverse bonnen', 'Loyverse netto', 'Playdrive bonnen', 'Playdrive netto', ''], $rows);
+    }
+
+    protected function euro(float $amount): string
+    {
+        return '€ ' . number_format($amount, 2, ',', '.');
     }
 
     protected function buildOrderNotes(array $row): string
@@ -408,56 +557,36 @@ class ImportLoyverseCommand extends Command
         return Order::STATUS_PAID;
     }
 
+    /** "Sumup" is de betaalterminal van toen. Bij gemengde bonnen geeft Loyverse geen verdeling mee. */
     protected function mapPaymentMethod(?string $value): ?string
     {
-        $value = Str::lower(trim((string) $value));
+        $methods = collect(explode(',', Str::lower((string) $value)))
+            ->map(fn (string $part) => trim($part))
+            ->filter()
+            ->map(fn (string $part) => match ($part) {
+                'cash', 'contant' => 'cash',
+                'card', 'kaart', 'bancontact', 'sumup' => 'card',
+                default => Str::slug($part, '_'),
+            })
+            ->unique();
 
-        return match ($value) {
-            'cash', 'contant' => 'cash',
-            'card', 'kaart', 'bancontact' => 'card',
-            default => $value !== '' ? Str::slug($value, '_') : null,
-        };
+        return $methods->count() > 1 ? 'gemengd' : $methods->first();
     }
 
     protected function determineVatRate(array $row): float
     {
-        $categoryKey = $this->normalizeKey((string) ($row['Categorie'] ?? ''));
+        $categoryKey = $this->normalizeKey((string) $row['Categorie']);
 
         if (isset($this->categoryVatMap[$categoryKey])) {
             return $this->categoryVatMap[$categoryKey];
         }
 
-        $gross = $this->toMoney($row['Bruto-omzet'] ?? 0);
-        $vat = $this->toMoney($row['Btw'] ?? 0);
+        // Zonder categorie: het wettelijke tarief dat het dichtst bij de btw in de export ligt.
+        $net = abs($this->toMoney($row['Netto-omzet']));
+        $vat = abs($this->toMoney($row['Btw']));
+        $rate = $vat / max($net - $vat, 0.01) * 100;
 
-        if ($gross == 0 || $vat == 0) {
-            return 0.00;
-        }
-
-        $rate = ($vat / max(abs($gross - $vat), 0.01)) * 100;
-
-        if (abs($rate - 6) < 1.5) {
-            return 6.00;
-        }
-
-        if (abs($rate - 12) < 2) {
-            return 12.00;
-        }
-
-        if (abs($rate - 21) < 2.5) {
-            return 21.00;
-        }
-
-        return round($rate, 2);
-    }
-
-    protected function calculateUnitPriceInclVat(array $row, ?int $rawQuantity = null): float
-    {
-        $rawQuantity ??= $this->toInt($row['Aantal'] ?? 1);
-        $qty = max(abs($rawQuantity), 1);
-        $gross = $this->toMoney($row['Bruto-omzet'] ?? 0);
-
-        return $this->toMoney($gross / $qty);
+        return collect(self::VAT_RATES)->sortBy(fn (float $legal) => abs($legal - $rate))->first();
     }
 
     protected function calculateExclVat(float $incl, float $vatRate): float
@@ -523,44 +652,48 @@ class ImportLoyverseCommand extends Command
         return $value !== '' ? $value : null;
     }
 
-    protected function readCsvAssoc(string $path): Collection
+    /** Zelfde schrijfwijze als de productcategorieën (Inkom, Drank, Snacks), zodat ze samen tellen. */
+    protected function normalizeCategory(?string $value): ?string
     {
-        $handle = fopen($path, 'r');
+        $value = $this->normalizeNullableString($value);
+
+        return $value === null ? null : Str::ucfirst(Str::lower($value));
+    }
+
+    /** Leest enkel de gevraagde kolommen; klantnamen en contactgegevens worden dus niet ingelezen. */
+    protected function readCsv(string $path, array $columns): \Generator
+    {
+        $handle = is_file($path) ? fopen($path, 'r') : false;
 
         if (! $handle) {
-            throw new \RuntimeException("Kon CSV niet openen: {$path}");
+            throw new RuntimeException("Bestand niet gevonden: {$path}");
         }
 
-        $rows = collect();
+        try {
+            $headers = array_map(
+                fn ($header) => trim(preg_replace('/^\xEF\xBB\xBF/', '', (string) $header)),
+                fgetcsv($handle, 0, ',', '"', '\\') ?: []
+            );
+            $positions = array_flip($headers);
 
-        $headers = fgetcsv($handle, 0, ',');
+            if ($missing = array_diff($columns, $headers)) {
+                throw new RuntimeException("In {$path} ontbreken kolommen: " . implode(', ', $missing));
+            }
 
-        if (! $headers) {
+            while (($data = fgetcsv($handle, 0, ',', '"', '\\')) !== false) {
+                if (trim(implode('', $data)) === '') {
+                    continue;
+                }
+
+                $row = [];
+                foreach ($columns as $column) {
+                    $row[$column] = $data[$positions[$column]] ?? null;
+                }
+
+                yield $row;
+            }
+        } finally {
             fclose($handle);
-            return $rows;
         }
-
-        $headers = array_map(function ($header) {
-            $header = (string) $header;
-            $header = preg_replace('/^\xEF\xBB\xBF/', '', $header);
-            return trim($header);
-        }, $headers);
-
-        while (($data = fgetcsv($handle, 0, ',')) !== false) {
-            if (count(array_filter($data, fn ($v) => trim((string) $v) !== '')) === 0) {
-                continue;
-            }
-
-            $row = [];
-            foreach ($headers as $index => $header) {
-                $row[$header] = $data[$index] ?? null;
-            }
-
-            $rows->push($row);
-        }
-
-        fclose($handle);
-
-        return $rows;
     }
 }
