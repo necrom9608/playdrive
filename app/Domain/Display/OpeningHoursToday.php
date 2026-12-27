@@ -25,39 +25,68 @@ class OpeningHoursToday
     /** @return array{date:string, weekday:int, is_open:bool, from:?string, until:?string, label:?string} */
     public function forDate(CarbonImmutable $date): array
     {
-        $day = $date->toDateString();
-        $base = ['date' => $day, 'weekday' => $date->dayOfWeekIso, 'label' => null];
+        return $this->forRange($date, $date)[$date->toDateString()];
+    }
 
-        $exception = OpeningException::query()
+    /**
+     * Zelfde regels voor elke dag van een periode, met drie queries in totaal.
+     *
+     * @param list<array{key: string, start: string, end: string}> $extraSeasons enkel voor dagen waarop de regio geen seizoen heeft
+     * @return array<string, array{date:string, weekday:int, is_open:bool, from:?string, until:?string, label:?string}>
+     */
+    public function forRange(CarbonImmutable $from, CarbonImmutable $until, array $extraSeasons = []): array
+    {
+        [$first, $last] = [$from->toDateString(), $until->toDateString()];
+
+        $exceptions = OpeningException::query()
             ->where('tenant_id', $this->tenant->id)
-            ->whereDate('date', $day)
-            ->first();
+            ->whereDate('date', '>=', $first)
+            ->whereDate('date', '<=', $last)
+            ->get()
+            ->keyBy(fn (OpeningException $exception) => $exception->date->toDateString());
 
-        if ($exception) {
-            return [...$base, ...$this->times($exception->is_open, $exception->open_from, $exception->open_until),
-                'label' => $exception->label ?: null];
-        }
-
-        $seasonKey = self::REGULAR;
-        if ($this->tenant->region_code) {
-            $seasonKey = RegionSeason::query()
+        $seasons = $this->tenant->region_code
+            ? RegionSeason::query()
                 ->where('region_code', $this->tenant->region_code)
-                ->whereDate('date_from', '<=', $day)
-                ->whereDate('date_until', '>=', $day)
+                ->whereDate('date_from', '<=', $last)
+                ->whereDate('date_until', '>=', $first)
                 ->orderByDesc('priority')
-                ->value('season_key') ?: self::REGULAR;
+                ->get()
+                ->map(fn (RegionSeason $season) => [
+                    'key'   => $season->season_key,
+                    'start' => $season->date_from->toDateString(),
+                    'end'   => $season->date_until->toDateString(),
+                ])
+                ->all()
+            : [];
+        $seasons = [...$seasons, ...$extraSeasons];
+
+        $hours = OpeningHour::query()
+            ->where('tenant_id', $this->tenant->id)
+            ->get()
+            ->keyBy(fn (OpeningHour $hour) => $hour->season_key.'|'.$hour->weekday);
+
+        $days = [];
+        for ($date = $from; $date->toDateString() <= $last; $date = $date->addDay()) {
+            $day = $date->toDateString();
+            $weekday = $date->dayOfWeekIso;
+            $base = ['date' => $day, 'weekday' => $weekday, 'label' => null];
+
+            if ($exception = $exceptions->get($day)) {
+                $days[$day] = [...$base, ...$this->times($exception->is_open, $exception->open_from, $exception->open_until),
+                    'label' => $exception->label ?: null];
+                continue;
+            }
+
+            $season = collect($seasons)->first(fn (array $season) => $season['start'] <= $day && $season['end'] >= $day);
+            $hour = $hours->get(($season['key'] ?? self::REGULAR).'|'.$weekday) ?? $hours->get(self::REGULAR.'|'.$weekday);
+
+            $days[$day] = $hour
+                ? [...$base, ...$this->times($hour->is_open, $hour->open_from, $hour->open_until)]
+                : [...$base, 'is_open' => false, 'from' => null, 'until' => null];
         }
 
-        $hour = $this->hourFor($seasonKey, $date->dayOfWeekIso);
-        if (! $hour && $seasonKey !== self::REGULAR) {
-            $hour = $this->hourFor(self::REGULAR, $date->dayOfWeekIso);
-        }
-
-        if (! $hour) {
-            return [...$base, 'is_open' => false, 'from' => null, 'until' => null];
-        }
-
-        return [...$base, ...$this->times($hour->is_open, $hour->open_from, $hour->open_until)];
+        return $days;
     }
 
     /** Vandaag + de eerstvolgende open dag daarna (max. 3 weken vooruit). */
@@ -76,15 +105,6 @@ class OpeningHoursToday
         }
 
         return ['today' => $today, 'next' => $next];
-    }
-
-    private function hourFor(string $seasonKey, int $weekday): ?OpeningHour
-    {
-        return OpeningHour::query()
-            ->where('tenant_id', $this->tenant->id)
-            ->where('season_key', $seasonKey)
-            ->where('weekday', $weekday)
-            ->first();
     }
 
     private function times(bool $isOpen, $from, $until): array

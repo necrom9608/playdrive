@@ -100,8 +100,8 @@ const props = defineProps({
 })
 
 const MESSAGES = {
-    not_configured: 'Nog niet gekoppeld. Vul in Tenantinstellingen bij Nieuwsbrief het adres en het token van de website in; de bezoekcijfers gebruiken dezelfde koppeling.',
-    refused: 'De website weigert het token. Zet in Tenantinstellingen bij Nieuwsbrief hetzelfde token als NIEUWSBRIEF_PLAYDRIVE_TOKEN op de website.',
+    not_configured: 'Nog niet gekoppeld. Vul in Instellingen → Zaakgegevens bij Nieuwsbrief het adres en het token van de website in; de bezoekcijfers gebruiken dezelfde koppeling.',
+    refused: 'De website weigert het token. Zet in Instellingen → Zaakgegevens bij Nieuwsbrief hetzelfde token als NIEUWSBRIEF_PLAYDRIVE_TOKEN op de website.',
     outdated: 'De website kent deze koppeling nog niet. Rol eerst de nieuwste versie van de website uit.',
     unreachable: 'De website is nu niet bereikbaar. Probeer het straks opnieuw.',
 }

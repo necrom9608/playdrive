@@ -26,7 +26,7 @@ use Illuminate\Validation\Rule;
 class AnalyticsController extends Controller
 {
     /** Netto-omzet van een order in SQL; zelfde regel als netRevenueValue(). */
-    private const NET_REVENUE_SQL = 'CASE WHEN COALESCE(refund_amount,0) > 0 AND total_incl_vat >= 0 THEN total_incl_vat - refund_amount ELSE total_incl_vat END';
+    private const NET_REVENUE_SQL = Order::NET_REVENUE_SQL;
 
     /** Oude (Loyverse-)verkopen zonder gekoppeld product tonen hun categorie van toen. */
     private const CATEGORY_SQL = "COALESCE(pc.name, oi.legacy_category, 'Onbekend')";

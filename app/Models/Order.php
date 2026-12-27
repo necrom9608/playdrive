@@ -16,6 +16,9 @@ class Order extends Model
     public const SOURCE_WALK_IN = 'walk_in';
     public const SOURCE_RESERVATION = 'reservation';
 
+    /** Omzet van een order na terugbetaling, inclusief btw. */
+    public const NET_REVENUE_SQL = 'CASE WHEN COALESCE(refund_amount,0) > 0 AND total_incl_vat >= 0 THEN total_incl_vat - refund_amount ELSE total_incl_vat END';
+
     protected $fillable = [
         'tenant_id',
         'registration_id',
