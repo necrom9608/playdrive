@@ -96,6 +96,8 @@
                 @open-month="openMonth"
             />
 
+            <CustomerSourcesCard :sources="report.customer_sources" :primary-label="primaryTitle" :comparison-label="comparisonTitle" />
+
             <div class="grid gap-4 xl:grid-cols-3">
                 <BreakdownTableCard
                     title="Categorieën"
@@ -153,6 +155,7 @@ import { fetchReporting } from '../../analytics/services/analyticsApi'
 import DashboardKpiCard from '../../dashboard/components/DashboardKpiCard.vue'
 import { formatCurrency, formatNumber } from '../../dashboard/utils/format'
 import ComparisonBarChart from '../components/ComparisonBarChart.vue'
+import CustomerSourcesCard from '../components/CustomerSourcesCard.vue'
 import PeriodPicker from '../components/PeriodPicker.vue'
 import { currentYear, deltaPercent, isUsableDate, periodTitle } from '../utils/periods'
 

@@ -35,6 +35,8 @@ function createDefaultForm() {
             already_visited: false,
             recommended_by_friend: false,
             internet: false,
+            facebook: false,
+            instagram: false,
             social_media: false,
             facade: false,
             ai: false,

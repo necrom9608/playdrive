@@ -91,6 +91,37 @@ class ReportingTest extends TestCase
         $this->assertSame(['Drank', 'Drank', 'Onbekend'], array_column($data['top_products'], 'category'));
     }
 
+    public function test_customer_sources_count_new_and_old_reservations(): void
+    {
+        $this->reservation('2026-01-10', ['facebook' => true, 'internet' => true, 'instagram' => true]);
+        $this->reservation('2026-01-20', ['legacy_id' => 5, 'legacy_source' => 'facebook,friends']);
+        $this->reservation('2026-03-01', ['already_visited' => '1', 'social_media' => 1, 'facade' => '0']);
+        $this->reservation('2026-03-02', ['already_visited' => false, 'legacy_source' => null]);
+        $this->reservation('2026-03-03', null);
+        $this->reservation('2026-03-03', ['facebook' => true], 2);                    // andere zaak
+        $this->reservation('2025-02-01', ['legacy_source' => 'newspaper,front']);
+
+        $data = $this->report(['period' => 'quarter', 'year' => 2026, 'number' => 1])->assertOk()->json('data.customer_sources');
+
+        $this->assertSame(['total' => 5, 'answered' => 3, 'returning' => 1, 'social' => 3], array_slice($data['primary'], 0, 4));
+        $this->assertSame(
+            ['facebook' => 2, 'instagram' => 1, 'social_media' => 1, 'recommended_by_friend' => 1, 'internet' => 1, 'facade' => 0, 'newspaper' => 0],
+            collect($data['rows'])->mapWithKeys(fn ($row) => [$row['key'] => $data['primary']['sources'][$row['key']]])->all()
+        );
+        $this->assertSame([1, 1, 1], [$data['comparison']['answered'], $data['comparison']['sources']['newspaper'], $data['comparison']['sources']['facade']]);
+        $this->assertSame([['2026-01', 2], ['2026-02', 0], ['2026-03', 3]], array_map(fn ($month) => [$month['month'], $month['total']], $data['months']));
+        $this->assertSame(2, $data['months'][0]['sources']['facebook']);
+
+        $this->assertNull($this->report(['period' => 'month', 'year' => 2026, 'number' => 1, 'compare_mode' => 'none'])->json('data.customer_sources.comparison'));
+    }
+
+    private function reservation(string $date, ?array $stats, int $tenantId = 1): void
+    {
+        DB::table('registrations')->insert([
+            'tenant_id' => $tenantId, 'event_date' => $date, 'status' => 'paid', 'stats' => $stats === null ? null : json_encode($stats),
+        ]);
+    }
+
     public function test_invalid_input_is_refused(): void
     {
         $this->report(['period' => 'quarter', 'year' => 2026, 'number' => 5])->assertStatus(422);

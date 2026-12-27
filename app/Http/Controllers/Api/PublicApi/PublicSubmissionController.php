@@ -173,6 +173,8 @@ class PublicSubmissionController extends Controller
             'stats.already_visited' => ['nullable', 'boolean'],
             'stats.recommended_by_friend' => ['nullable', 'boolean'],
             'stats.internet' => ['nullable', 'boolean'],
+            'stats.facebook' => ['nullable', 'boolean'],
+            'stats.instagram' => ['nullable', 'boolean'],
             'stats.social_media' => ['nullable', 'boolean'],
             'stats.facade' => ['nullable', 'boolean'],
             'stats.ai' => ['nullable', 'boolean'],

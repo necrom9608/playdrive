@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Backoffice;
 
 use App\Http\Controllers\Controller;
+use App\Domain\Analytics\CustomerSources;
 use App\Domain\Analytics\ReportingPeriods;
 use App\Domain\Display\OpeningHoursToday;
 use App\Models\OpeningHour;
@@ -472,6 +473,12 @@ class AnalyticsController extends Controller
                 'top_products' => $this->topProducts($tenantId, $start, $end, 12, $filters),
                 'reservation_overview' => $this->reservationOverview($tenantId, $start, $end),
                 'source_breakdown' => $this->sourceBreakdown($tenantId, $start, $end, $filters),
+                'customer_sources' => CustomerSources::report(
+                    $this->reservationStats($tenantId, $start, $end),
+                    $compareStart ? $this->reservationStats($tenantId, $compareStart, $compareEnd) : null,
+                    $start,
+                    $end
+                ),
                 'holiday_options' => SchoolHolidayCalendar::options(),
             ],
         ]);
@@ -680,6 +687,19 @@ class AnalyticsController extends Controller
                 ->take(6)
                 ->all(),
         ];
+    }
+
+    /** Datum en antwoorden op "hoe leerde je ons kennen" per reservatie; zelfde reservaties als reservationOverview(). */
+    protected function reservationStats(int $tenantId, Carbon $start, Carbon $end): iterable
+    {
+        return Registration::query()
+            ->where('tenant_id', $tenantId)
+            ->whereBetween('event_date', [$start->toDateString(), $end->toDateString()])
+            ->get(['event_date', 'stats'])
+            ->map(fn (Registration $registration) => [
+                'date' => $registration->event_date->toDateString(),
+                'stats' => $registration->stats,
+            ]);
     }
 
     protected function sourceBreakdown(int $tenantId, Carbon $start, Carbon $end, array $filters = []): array

@@ -151,6 +151,11 @@ class RegistrationController extends Controller
 
         $data['updated_by'] = $actorUserId;
 
+        // De validatie laat enkel de vinkjes door; gegevens uit het vorige systeem (legacy_source) blijven bewaard.
+        if (array_key_exists('stats', $data)) {
+            $data['stats'] = array_merge($registration->stats ?? [], $data['stats'] ?? []);
+        }
+
         // Als enkel member_id meegegeven: account_id afleiden
         if (empty($data['account_id']) && ! empty($data['member_id'])) {
             $data['account_id'] = $this->accountIdForMember((int) $data['member_id']);

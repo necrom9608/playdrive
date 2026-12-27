@@ -88,6 +88,7 @@ trait CreatesOrderTables
             $table->integer('participants_children')->default(0);
             $table->integer('participants_adults')->default(0);
             $table->integer('participants_supervisors')->default(0);
+            $table->json('stats')->nullable();
             $table->timestamps();
         });
 
