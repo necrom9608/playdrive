@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Backoffice;
 
 use App\Http\Controllers\Controller;
+use App\Domain\Analytics\CustomerSourceRevenue;
 use App\Domain\Analytics\CustomerSources;
 use App\Domain\Analytics\ReportingPeriods;
 use App\Domain\Display\OpeningHoursToday;
@@ -18,6 +19,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -454,6 +456,8 @@ class AnalyticsController extends Controller
         $compareStart = $periods->hasComparison() ? Carbon::parse($periods->compareStart->toDateString())->startOfDay() : null;
         $compareEnd = $periods->hasComparison() ? Carbon::parse($periods->compareEnd->toDateString())->endOfDay() : null;
 
+        $reservationStats = $this->reservationStats($tenantId, $start, $end);
+
         return response()->json([
             'data' => [
                 'primary_period' => $periods->primaryToArray(),
@@ -474,11 +478,14 @@ class AnalyticsController extends Controller
                 'reservation_overview' => $this->reservationOverview($tenantId, $start, $end),
                 'source_breakdown' => $this->sourceBreakdown($tenantId, $start, $end, $filters),
                 'customer_sources' => CustomerSources::report(
-                    $this->reservationStats($tenantId, $start, $end),
+                    $reservationStats,
                     $compareStart ? $this->reservationStats($tenantId, $compareStart, $compareEnd) : null,
                     $start,
                     $end
                 ),
+                'customer_source_revenue' => CustomerSourceRevenue::report($reservationStats) + [
+                    'social_later_visits' => $this->laterVisitsOfSocialCustomers($tenantId, $reservationStats),
+                ],
                 'holiday_options' => SchoolHolidayCalendar::options(),
             ],
         ]);
@@ -689,17 +696,67 @@ class AnalyticsController extends Controller
         ];
     }
 
-    /** Datum en antwoorden op "hoe leerde je ons kennen" per reservatie; zelfde reservaties als reservationOverview(). */
-    protected function reservationStats(int $tenantId, Carbon $start, Carbon $end): iterable
+    /** Antwoorden op "hoe leerde je ons kennen" en betaalde omzet per reservatie; zelfde reservaties als reservationOverview(). */
+    protected function reservationStats(int $tenantId, Carbon $start, Carbon $end): Collection
     {
-        return Registration::query()
+        $registrations = Registration::query()
             ->where('tenant_id', $tenantId)
-            ->whereBetween('event_date', [$start->toDateString(), $end->toDateString()])
-            ->get(['event_date', 'stats'])
+            ->whereBetween('event_date', [$start->toDateString(), $end->toDateString()]);
+
+        $revenue = $this->revenuePerRegistration($tenantId, (clone $registrations)->select('id'));
+
+        return $registrations
+            ->get(['id', 'email', 'event_date', 'stats'])
+            ->toBase()
             ->map(fn (Registration $registration) => [
+                'id' => $registration->id,
+                'email' => mb_strtolower(trim((string) $registration->email)),
                 'date' => $registration->event_date->toDateString(),
                 'stats' => $registration->stats,
+                'revenue' => isset($revenue[$registration->id]) ? (float) $revenue[$registration->id] : null,
             ]);
+    }
+
+    /** Netto betaalde omzet per reservatie-id; reservaties zonder betaalde bon ontbreken. */
+    protected function revenuePerRegistration(int $tenantId, Builder $registrationIds): Collection
+    {
+        return $this->basePaidOrdersQuery($tenantId)
+            ->whereIn('registration_id', $registrationIds)
+            ->selectRaw('registration_id, SUM(' . self::NET_REVENUE_SQL . ') as revenue')
+            ->groupBy('registration_id')
+            ->toBase()
+            ->pluck('revenue', 'registration_id');
+    }
+
+    /**
+     * Latere reservaties van mensen die ons in deze periode via sociale media vonden, herkend aan
+     * hetzelfde e-mailadres. Reservaties die zelf al bij sociale media geteld zijn, tellen niet opnieuw.
+     */
+    protected function laterVisitsOfSocialCustomers(int $tenantId, Collection $reservations): array
+    {
+        $social = $reservations->filter(fn (array $row) => array_intersect(CustomerSources::SOCIAL_KEYS, CustomerSources::fromStats($row['stats'])) !== []);
+        $counted = $social->pluck('id')->flip();
+        $firstVisit = $social->where('email', '!=', '')->groupBy('email')->map(fn (Collection $rows) => $rows->min('date'));
+
+        $later = $firstVisit->isEmpty() ? collect() : Registration::query()
+            ->where('tenant_id', $tenantId)
+            ->where('event_date', '>', $firstVisit->min())
+            ->whereNotNull('email')
+            ->get(['id', 'email', 'event_date'])
+            ->toBase()
+            ->filter(function (Registration $registration) use ($firstVisit, $counted) {
+                $first = $firstVisit[mb_strtolower(trim($registration->email))] ?? null;
+
+                return $first !== null && $registration->event_date->toDateString() > $first && ! isset($counted[$registration->id]);
+            });
+
+        $revenue = $later->isEmpty() ? collect() : $this->revenuePerRegistration($tenantId, Registration::query()->select('id')->whereIn('id', $later->pluck('id')));
+
+        return [
+            'customers_with_email' => $firstVisit->count(),
+            'paid' => $revenue->count(),
+            'revenue' => round((float) $revenue->sum(), 2),
+        ];
     }
 
     protected function sourceBreakdown(int $tenantId, Carbon $start, Carbon $end, array $filters = []): array

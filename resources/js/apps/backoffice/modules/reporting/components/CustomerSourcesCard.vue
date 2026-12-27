@@ -34,7 +34,13 @@
                 <span class="font-semibold text-white">Alle sociale media samen: {{ socialTotals }}.</span>
                 Gebruik dit cijfer om periodes te vergelijken: een deel van 2026 is Facebook en Instagram niet apart gevraagd.
             </p>
-            <p class="mt-4 text-xs text-slate-400">Percentage van de reservaties met een antwoord. Klanten mogen meer dan één antwoord geven, dus samen kan het meer dan 100% zijn.</p>
+            <p v-if="returningTotals" class="mt-3 rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-3 text-sm text-slate-300">
+                <span class="font-semibold text-white">Al eens geweest: {{ returningTotals }}.</span>
+                Dit telt apart en niet mee in de percentages hierboven. Het vorige systeem (tot voorjaar 2026) vroeg dit niet.
+            </p>
+            <p class="mt-4 text-xs text-slate-400">Percentage van de reservaties waarbij een kanaal is opgegeven. Klanten mogen er meer dan één kiezen, dus samen kan het meer dan 100% zijn.</p>
+
+            <CustomerSourceRevenue v-if="revenue.total.paid" class="mt-4" :revenue="revenue" />
 
             <details v-if="sources.months.length > 1" class="mt-4 rounded-xl border border-slate-800 bg-slate-950/70" open>
                 <summary class="cursor-pointer px-4 py-3 text-sm text-slate-300 hover:text-white">Aantal per maand, {{ primaryLabel }}</summary>
@@ -55,9 +61,21 @@
                                 <th scope="row" class="px-4 py-2 text-left">Alle sociale media samen</th>
                                 <td v-for="month in sources.months" :key="month.month" class="px-3 py-2 text-right">{{ formatNumber(month.social) }}</td>
                             </tr>
+                            <tr v-if="hasSocial" class="text-slate-300">
+                                <th scope="row" class="px-4 py-2 text-left font-normal">Aandeel sociale media</th>
+                                <td v-for="month in sources.months" :key="month.month" class="px-3 py-2 text-right">{{ month.answered ? `${Math.round(share(month.social, month.answered))}%` : '·' }}</td>
+                            </tr>
+                            <tr v-if="revenue.social.paid" class="text-slate-300">
+                                <th scope="row" class="px-4 py-2 text-left font-normal">Omzet via sociale media</th>
+                                <td v-for="month in sources.months" :key="month.month" class="whitespace-nowrap px-3 py-2 text-right">{{ revenue.social_by_month[month.month] ? formatCurrency(revenue.social_by_month[month.month], { round: true }) : '·' }}</td>
+                            </tr>
                             <tr class="text-slate-400">
-                                <th scope="row" class="px-4 py-2 text-left font-normal">Met antwoord</th>
+                                <th scope="row" class="px-4 py-2 text-left font-normal">Met een kanaal</th>
                                 <td v-for="month in sources.months" :key="month.month" class="px-3 py-2 text-right">{{ formatNumber(month.answered) }}</td>
+                            </tr>
+                            <tr v-if="sources.primary.returning" class="text-slate-400">
+                                <th scope="row" class="px-4 py-2 text-left font-normal">Al eens geweest</th>
+                                <td v-for="month in sources.months" :key="month.month" class="px-3 py-2 text-right">{{ month.returning || '·' }}</td>
                             </tr>
                             <tr class="text-slate-400">
                                 <th scope="row" class="px-4 py-2 text-left font-normal">Alle reservaties</th>
@@ -73,11 +91,13 @@
 
 <script setup>
 import { computed } from 'vue'
-import { formatNumber, formatPercent } from '../../dashboard/utils/format'
+import { formatCurrency, formatNumber, formatPercent } from '../../dashboard/utils/format'
 import { axisLabels } from '../utils/periods'
+import CustomerSourceRevenue from './CustomerSourceRevenue.vue'
 
 const props = defineProps({
     sources: { type: Object, required: true },
+    revenue: { type: Object, required: true },
     primaryLabel: { type: String, required: true },
     comparisonLabel: { type: String, default: '' },
 })
@@ -90,9 +110,9 @@ const sides = computed(() => [
 const share = (part, whole) => (whole ? (part / whole) * 100 : 0)
 
 const summary = computed(() => {
-    const { total, answered, returning } = props.sources.primary
+    const { total, answered } = props.sources.primary
     if (!total) return 'Geen reservaties in deze periode.'
-    return `${formatNumber(answered)} van ${formatNumber(total)} reservaties met een antwoord (${formatPercent(share(answered, total))}), waarvan ${formatNumber(returning)} al eens geweest`
+    return `Bij ${formatNumber(answered)} van de ${formatNumber(total)} reservaties is een kanaal opgegeven (${formatPercent(share(answered, total))})`
 })
 
 const bars = computed(() => {
@@ -109,7 +129,7 @@ const bars = computed(() => {
                 color: side.color,
                 width: share(percent, longest),
                 value: side.count.answered ? `${formatPercent(percent)} (${formatNumber(count)})` : 'geen antwoorden',
-                description: `${row.label}, ${side.label}: ${formatNumber(count)} van ${formatNumber(side.count.answered)} reservaties met een antwoord`,
+                description: `${row.label}, ${side.label}: ${formatNumber(count)} van ${formatNumber(side.count.answered)} reservaties met een kanaal`,
             }
         }),
     }))
@@ -119,6 +139,11 @@ const hasSocial = computed(() => sides.value.some(side => side.count.social > 0)
 
 const socialTotals = computed(() => sides.value
     .map(({ label, count }) => `${label} ${count.answered ? `${formatPercent(share(count.social, count.answered))} (${formatNumber(count.social)})` : 'geen antwoorden'}`)
+    .join(', '))
+
+const returningTotals = computed(() => sides.value
+    .filter(side => side.count.returning)
+    .map(({ label, count }) => `${label} ${formatNumber(count.returning)} van ${formatNumber(count.total)} reservaties`)
     .join(', '))
 
 const monthLabels = computed(() => axisLabels(props.sources.months.map(month => ({ from: `${month.month}-01` })), 'month'))

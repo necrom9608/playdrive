@@ -96,7 +96,7 @@
                 @open-month="openMonth"
             />
 
-            <CustomerSourcesCard :sources="report.customer_sources" :primary-label="primaryTitle" :comparison-label="comparisonTitle" />
+            <CustomerSourcesCard :sources="report.customer_sources" :revenue="report.customer_source_revenue" :primary-label="primaryTitle" :comparison-label="comparisonTitle" />
 
             <div class="grid gap-4 xl:grid-cols-3">
                 <BreakdownTableCard

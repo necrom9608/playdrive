@@ -98,27 +98,65 @@ class ReportingTest extends TestCase
         $this->reservation('2026-03-01', ['already_visited' => '1', 'social_media' => 1, 'facade' => '0']);
         $this->reservation('2026-03-02', ['already_visited' => false, 'legacy_source' => null]);
         $this->reservation('2026-03-03', null);
+        $this->reservation('2026-03-04', ['already_visited' => true]);                // vaste klant zonder kanaal
         $this->reservation('2026-03-03', ['facebook' => true], 2);                    // andere zaak
         $this->reservation('2025-02-01', ['legacy_source' => 'newspaper,front']);
 
         $data = $this->report(['period' => 'quarter', 'year' => 2026, 'number' => 1])->assertOk()->json('data.customer_sources');
 
-        $this->assertSame(['total' => 5, 'answered' => 3, 'returning' => 1, 'social' => 3], array_slice($data['primary'], 0, 4));
+        $this->assertSame(['total' => 6, 'answered' => 3, 'returning' => 2, 'social' => 3], array_slice($data['primary'], 0, 4));
         $this->assertSame(
             ['facebook' => 2, 'instagram' => 1, 'social_media' => 1, 'recommended_by_friend' => 1, 'internet' => 1, 'facade' => 0, 'newspaper' => 0],
             collect($data['rows'])->mapWithKeys(fn ($row) => [$row['key'] => $data['primary']['sources'][$row['key']]])->all()
         );
         $this->assertSame([1, 1, 1], [$data['comparison']['answered'], $data['comparison']['sources']['newspaper'], $data['comparison']['sources']['facade']]);
-        $this->assertSame([['2026-01', 2], ['2026-02', 0], ['2026-03', 3]], array_map(fn ($month) => [$month['month'], $month['total']], $data['months']));
+        $this->assertSame([['2026-01', 2], ['2026-02', 0], ['2026-03', 4]], array_map(fn ($month) => [$month['month'], $month['total']], $data['months']));
         $this->assertSame(2, $data['months'][0]['sources']['facebook']);
 
         $this->assertNull($this->report(['period' => 'month', 'year' => 2026, 'number' => 1, 'compare_mode' => 'none'])->json('data.customer_sources.comparison'));
     }
 
-    private function reservation(string $date, ?array $stats, int $tenantId = 1): void
+    public function test_revenue_per_customer_source_counts_every_reservation_once(): void
     {
-        DB::table('registrations')->insert([
-            'tenant_id' => $tenantId, 'event_date' => $date, 'status' => 'paid', 'stats' => $stats === null ? null : json_encode($stats),
+        $facebook = $this->reservation('2026-07-04', ['facebook' => true], 1, 'An@Example.be');
+        $mixed = $this->reservation('2026-07-05', ['social_media' => true, 'internet' => true]);
+        $internet = $this->reservation('2026-07-06', ['internet' => true]);
+        $returning = $this->reservation('2026-07-07', ['already_visited' => true], 1, 'an@example.be ');     // zelfde klant, later
+        $this->reservation('2026-07-08', ['instagram' => true]);                                              // geen bon
+        $unknown = $this->reservation('2026-07-09', null);
+        $autumn = $this->reservation('2026-10-01', null, 1, 'an@example.be');                                 // buiten de periode
+        $before = $this->reservation('2026-06-01', null, 1, 'an@example.be');                                 // vóór de eerste keer
+
+        $this->order('2026-07-04 18:00:00', 100, ['registration_id' => $facebook]);
+        $this->order('2026-07-04 19:00:00', 30, ['registration_id' => $facebook, 'refund_amount' => 10]);
+        $this->order('2026-07-04 19:00:00', 500, ['registration_id' => $facebook, 'status' => 'open']);
+        $this->order('2026-07-04 19:00:00', 500, ['registration_id' => $facebook, 'cancelled_at' => '2026-07-04 20:00:00']);
+        $this->order('2026-07-05 18:00:00', 200, ['registration_id' => $mixed]);
+        $this->order('2026-07-06 18:00:00', 50, ['registration_id' => $internet]);
+        $this->order('2026-07-07 18:00:00', 40, ['registration_id' => $returning]);
+        $this->order('2026-07-09 18:00:00', 10, ['registration_id' => $unknown]);
+        $this->order('2026-10-01 18:00:00', 70, ['registration_id' => $autumn]);
+        $this->order('2026-06-01 18:00:00', 999, ['registration_id' => $before]);
+        $this->order('2026-07-10 18:00:00', 999);                                                             // losse verkoop
+
+        // De bronfilter gaat over losse verkoop en reservaties en mag dit niet beïnvloeden.
+        $data = $this->report(['period' => 'month', 'year' => 2026, 'number' => 7, 'source' => 'loyverse'])->assertOk()->json('data.customer_source_revenue');
+
+        $this->assertEquals(['reservations' => 6, 'paid' => 5, 'revenue' => 420, 'average' => 84, 'median' => 50], $data['total']);
+        $this->assertEquals(['reservations' => 3, 'paid' => 2, 'revenue' => 320, 'average' => 160, 'median' => 160], $data['social']);
+        $this->assertEquals(['2026-07' => 320], $data['social_by_month']);
+        $this->assertEquals(
+            ['social_only' => 120, 'social_mixed' => 200, 'other' => 50, 'returning_only' => 40, 'unknown' => 10],
+            array_column($data['groups'], 'revenue', 'key')
+        );
+        $this->assertEquals(['internet' => 250, 'social_media' => 200, 'facebook' => 120, 'instagram' => 0], array_column($data['channels'], 'revenue', 'key'));
+        $this->assertEquals(['customers_with_email' => 1, 'paid' => 2, 'revenue' => 110], $data['social_later_visits']);
+    }
+
+    private function reservation(string $date, ?array $stats, int $tenantId = 1, ?string $email = null): int
+    {
+        return DB::table('registrations')->insertGetId([
+            'email' => $email, 'tenant_id' => $tenantId, 'event_date' => $date, 'status' => 'paid', 'stats' => $stats === null ? null : json_encode($stats),
         ]);
     }
 

@@ -10,6 +10,10 @@ use Carbon\CarbonInterface;
  *
  * Nieuwe reservaties bewaren een vinkje per antwoord (meerdere mogelijk). Reservaties uit het
  * vorige systeem bewaren `legacy_source`, bv. "facebook,friends" (zie ImportLegacyReservations).
+ *
+ * "Al eens geweest" is geen kanaal en bestond niet in het vorige systeem. Het telt daarom apart
+ * (`returning`) en niet mee in `answered`, anders zijn percentages van voor en na de overstap niet
+ * te vergelijken.
  */
 final class CustomerSources
 {
@@ -30,7 +34,7 @@ final class CustomerSources
      * Tot eind 2026 vroeg Playdrive enkel "sociale media", terwijl het vorige systeem Facebook en
      * Instagram apart hield. Maanden vergelijken kan dus alleen met deze drie samen.
      */
-    private const SOCIAL_KEYS = ['facebook', 'instagram', 'social_media'];
+    public const SOCIAL_KEYS = ['facebook', 'instagram', 'social_media'];
 
     /** Namen uit het vorige systeem die nu anders heten. */
     private const LEGACY_KEYS = ['friends' => 'recommended_by_friend', 'front' => 'facade'];
@@ -104,11 +108,10 @@ final class CustomerSources
     private static function add(array &$count, ?array $stats): void
     {
         $sources = self::fromStats($stats);
-        $returning = ! empty($stats['already_visited']);
 
         $count['total']++;
-        $count['answered'] += $sources || $returning ? 1 : 0;
-        $count['returning'] += $returning ? 1 : 0;
+        $count['answered'] += $sources ? 1 : 0;
+        $count['returning'] += ! empty($stats['already_visited']) ? 1 : 0;
         $count['social'] += array_intersect(self::SOCIAL_KEYS, $sources) ? 1 : 0;
 
         foreach ($sources as $key) {

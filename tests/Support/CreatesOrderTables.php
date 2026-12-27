@@ -82,6 +82,7 @@ trait CreatesOrderTables
             $table->id();
             $table->unsignedBigInteger('tenant_id');
             $table->date('event_date');
+            $table->string('email')->nullable();
             $table->string('status');
             $table->unsignedBigInteger('event_type_id')->nullable();
             $table->unsignedBigInteger('catering_option_id')->nullable();
