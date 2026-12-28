@@ -15,6 +15,7 @@ class Game extends Model
     public const SOURCES = [
         'steam'       => 'Steam',
         'teknoparrot' => 'TeknoParrot',
+        'playmix'     => 'Playmix',        // eigen games (TubeGames), geïnstalleerd door Playscope
     ];
 
     /** Keuzes voor "spelers op één scherm" in de backoffice. */
