@@ -15,11 +15,15 @@ use Illuminate\Support\Facades\DB;
  *   report()  → Playscope meldt wat er geïnstalleerd is; nieuwe games komen in de catalogus
  *               (als "nieuw"), de koppeling toestel ↔ game wordt bijgewerkt en de speelplek
  *               krijgt automatisch de lijst met (zichtbare) games.
+ *               Eigen spellen (bron "playmix") komen meteen in de categorie "Playmix".
  *   payload() → de indeling die Playscope nodig heeft: categorieën en per game de
  *               categorieën, spelers en verborgen/uitgelicht.
  */
 class GameCatalog
 {
+    /** Categorie waar een nieuw eigen spel in komt: naam en kleur. Daarna vrij aan te passen in de backoffice. */
+    public const OWN_CATEGORY = ['Playmix', '#7c3aed'];
+
     /**
      * @param  array<int, array{id: string, name: string}>  $reported
      */
@@ -46,6 +50,7 @@ class GameCatalog
                 ->keyBy('external_id');
 
             $ids = [];
+            $new = [];
             foreach ($reported as $item) {
                 $game = $existing->get($item['id']);
 
@@ -58,12 +63,17 @@ class GameCatalog
                         'first_seen_at' => $now,
                     ]);
                     $created++;
+                    $new[] = $game->id;
                 } elseif ($game->name !== $item['name']) {
                     // Steam hernoemt soms (bv. "Counter-Strike: Global Offensive" → "Counter-Strike 2").
                     $game->forceFill(['name' => $item['name']])->save();
                 }
 
                 $ids[] = $game->id;
+            }
+
+            if ($new && $source === 'playmix') {
+                $this->ownCategory($tenantId)->games()->syncWithoutDetaching($new);
             }
 
             // Toestel ↔ game: enkel binnen dezelfde bron, zodat bv. TeknoParrot later
@@ -91,6 +101,21 @@ class GameCatalog
             'received' => $reported->count(),
             'new'      => $created,
         ];
+    }
+
+    /** Categorie "Playmix" van de venue opzoeken (hoofdletters negeren) of achteraan toevoegen. */
+    public function ownCategory(int $tenantId): GameCategory
+    {
+        [$name, $color] = self::OWN_CATEGORY;
+        $categories = GameCategory::query()->where('tenant_id', $tenantId)->get();
+
+        return $categories->first(fn (GameCategory $c) => mb_strtolower(trim($c->name)) === mb_strtolower($name))
+            ?? GameCategory::query()->create([
+                'tenant_id'  => $tenantId,
+                'name'       => $name,
+                'color'      => $color,
+                'sort_order' => (int) $categories->max('sort_order') + 1,
+            ]);
     }
 
     /** Indeling voor Playscope: enkel de games die op dit toestel staan. */

@@ -836,3 +836,17 @@ kolommen in arcade_sources en venue_devices.
 
 1. Eerst PlayDrive uitrollen, dan asphyxia V003, dan Playscope V005.
 2. In de tab "Eigen spellen" een testtoestel kiezen en de spellen aanvinken.
+
+---
+
+## V027 - 2026-12-28 — categorie Playmix voor de eigen spellen
+
+## Wat dit toevoegt
+
+- Eigen spellen (TubeGames, ORBLES, ...) komen vanzelf in de categorie "Playmix" zodra Playscope ze meldt. Naam,
+  kleur en volgorde zijn aan te passen in Games; andere categorieën per spel blijven mogelijk.
+- Playscope toont de categorie vanzelf, daar is geen nieuwe versie voor nodig.
+
+## Migrations
+
+`php artisan migrate` (gebeurt automatisch bij de deploy): zet de eigen spellen die al in de catalogus staan ook in "Playmix".
