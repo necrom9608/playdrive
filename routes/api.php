@@ -1,9 +1,11 @@
 <?php
 
+use App\Http\Controllers\Api\Arcade\ArcadeOwnGamesController;
 use App\Http\Controllers\Api\Arcade\ArcadeSyncController;
 use App\Http\Controllers\Api\Device\DeviceCommandController;
 use App\Http\Controllers\Api\Device\DeviceController;
 use App\Http\Controllers\Api\Device\DeviceGameController;
+use App\Http\Controllers\Api\Device\DeviceOwnGamesController;
 use App\Http\Controllers\Api\Device\DevicePairingController;
 use App\Http\Controllers\Api\Device\DeviceRotationController;
 use App\Http\Controllers\Api\Device\DeviceSessionController;
@@ -64,6 +66,8 @@ Route::post('/webhooks/resend', ResendWebhookController::class)->middleware('thr
 // Arcade-scores: playdrive-sync op de rhythm-server van een venue (Bearer-token per bron)
 //   token aanmaken: php artisan arcade:source <tenant> "<naam>"
 Route::post('/arcade/v1/sync', ArcadeSyncController::class)->middleware(['arcade.source', 'throttle:120,1']);
+// Eigen spellen die op dezelfde server klaarstaan (spellen-sync), voor Speelplekken → Eigen spellen
+Route::post('/arcade/v1/own-games', ArcadeOwnGamesController::class)->middleware(['arcade.source', 'throttle:120,1']);
 
 // Energiemeter (HomeWizard P1): metingen van de kassa-app die de meter in het lokale netwerk uitleest
 //   token: Frontdesk → Zaal → tandwiel → Energiemeter
@@ -107,6 +111,8 @@ Route::prefix('device/v1')->group(function () {
         // Playscope: geïnstalleerde games melden en de indeling (categorieën, spelers) ophalen
         Route::get('/games', [DeviceGameController::class, 'show']);
         Route::post('/games', [DeviceGameController::class, 'store']);
+        // Eigen spellen: status melden, antwoord = wat er moet staan (installeren, verwijderen)
+        Route::post('/own-games', DeviceOwnGamesController::class);
 
         // Bediening op afstand: opdrachten ophalen (Playscope: elke 5 s) en het resultaat melden
         Route::get('/commands', [DeviceCommandController::class, 'index']);

@@ -9,7 +9,7 @@
             </div>
 
             <div class="flex flex-wrap gap-3">
-                <button type="button" class="inline-flex items-center gap-2 rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm font-semibold text-slate-200 transition hover:bg-slate-800" @click="loadAll(); groupsPanel?.load(); powerPanel?.load()">
+                <button type="button" class="inline-flex items-center gap-2 rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm font-semibold text-slate-200 transition hover:bg-slate-800" @click="loadAll(); groupsPanel?.load(); powerPanel?.load(); ownGamesPanel?.load()">
                     <ArrowPathIcon class="h-5 w-5" /> Vernieuwen
                 </button>
                 <button
@@ -33,7 +33,7 @@
                 <button v-else-if="tab === 'power'" type="button" class="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-500" @click="powerPanel?.openHubForm(null)">
                     <PlusIcon class="h-5 w-5" /> Hub
                 </button>
-                <button v-else type="button" class="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-500" @click="openDeviceForm(null)">
+                <button v-else-if="tab === 'devices'" type="button" class="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-500" @click="openDeviceForm(null)">
                     <LinkIcon class="h-5 w-5" /> Toestel koppelen
                 </button>
                 <button v-if="tab === 'devices' && devices.some((d) => d.type === 'tablet')" type="button" class="inline-flex items-center gap-2 rounded-2xl border border-slate-700 px-4 py-3 text-sm font-semibold text-slate-200 transition hover:bg-slate-800" @click="tabletsOpen = true">
@@ -161,6 +161,9 @@
 
         <!-- Stroom (slimme stekkers, IKEA DIRIGERA) -->
         <PowerPanel v-else-if="tab === 'power'" ref="powerPanel" @count="(n) => (powerCount = n)" @setups-changed="loadAll({ silent: true })" />
+
+        <!-- Eigen spellen (TubeGames, ORBLES, ...): welk spel op welk toestel -->
+        <OwnGamesPanel v-else-if="tab === 'own-games'" ref="ownGamesPanel" @count="(n) => (ownGameCount = n)" />
 
         <!-- Toestellen -->
         <template v-else>
@@ -360,6 +363,7 @@ import TabletsModal from '../components/TabletsModal.vue'
 import SetupQrModal from '../components/SetupQrModal.vue'
 import DeviceGroupsPanel from '../components/DeviceGroupsPanel.vue'
 import PowerPanel from '../components/PowerPanel.vue'
+import OwnGamesPanel from '../components/OwnGamesPanel.vue'
 import BannerPickerModal from '../../../components/BannerPickerModal.vue'
 import {
     claimVenueDevice,
@@ -407,6 +411,8 @@ const groupsPanel = ref(null)
 const groupCount = ref(null)
 const powerPanel = ref(null)
 const powerCount = ref(null)
+const ownGamesPanel = ref(null)
+const ownGameCount = ref(null)
 const installCommand = `curl -fsSL ${window.location.origin}/api/playscope/install.sh | bash`
 const installCommandWindows = `irm ${window.location.origin}/api/playscope/install.ps1 | iex`
 const adminPin = reactive({ isSet: false, updatedAt: null, editing: false, value: '', saving: false, error: '', saved: '' })
@@ -416,6 +422,7 @@ let refreshTimer = null
 const tabs = computed(() => [
     { key: 'setups', label: 'Speelplekken', count: setups.value.filter(s => s.status !== 'archived').length },
     { key: 'devices', label: 'Toestellen', count: devices.value.length },
+    { key: 'own-games', label: 'Eigen spellen', count: ownGameCount.value ?? '' },
     { key: 'groups', label: 'Groepen', count: groupCount.value ?? '' },
     { key: 'power', label: 'Stroom', count: powerCount.value ?? '' },
 ])

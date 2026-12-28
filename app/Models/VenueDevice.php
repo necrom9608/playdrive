@@ -67,6 +67,9 @@ class VenueDevice extends Model
             'rotation_report'    => 'array',
             'rotation_reported_at' => 'datetime',
             'telemetry'          => 'array',
+            'own_games_test'     => 'boolean',
+            'own_games'          => 'array',
+            'own_games_at'       => 'datetime',
         ];
     }
 

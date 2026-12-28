@@ -17,6 +17,8 @@ class ArcadeSource extends Model
         return [
             'is_active'    => 'boolean',
             'last_seen_at' => 'datetime',
+            'own_games'    => 'array',
+            'own_games_at' => 'datetime',
         ];
     }
 

@@ -142,3 +142,19 @@ export function deletePowerWave(id) {
 export function reorderPowerWaves(ids) {
     return apiFetch(`${BASE}/power/waves/reorder`, { method: 'POST', body: JSON.stringify({ ids }) })
 }
+
+// ── Eigen spellen (TubeGames, ORBLES, ...) op de toestellen ─────────────────
+// Elke oproep geeft het volledige overzicht terug: { server, devices, games }
+export function fetchOwnGames() {
+    return apiFetch(`${BASE}/own-games`)
+}
+export function setOwnGameDevice(gameId, deviceId, wanted) {
+    return apiFetch(`${BASE}/own-games/${gameId}/devices/${deviceId}`, { method: 'PUT', body: JSON.stringify({ wanted }) })
+}
+export function setOwnGamesTestDevice(deviceId, test) {
+    return apiFetch(`${BASE}/own-games/test-devices/${deviceId}`, { method: 'PUT', body: JSON.stringify({ test }) })
+}
+/** action: release (naar alle toestellen) | rollback (terug naar deze versie) | restore (toch weer gebruiken) */
+export function ownGameBuild(gameId, action, build) {
+    return apiFetch(`${BASE}/own-games/${gameId}/${action}`, { method: 'POST', body: JSON.stringify({ build }) })
+}

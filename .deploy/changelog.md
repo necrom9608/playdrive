@@ -811,3 +811,28 @@ SDVX, NOSTALGIA). De rhythm-server in de zaak (gameinnserver) pusht met `playdri
 
 
 ---
+
+---
+
+## V026 - 2026-12-28 — eigen spellen op de toestellen
+
+## Wat dit toevoegt
+
+- Backoffice → Speelplekken → tab "Eigen spellen": per spel (TubeGames, ORBLES, TOP HAT DERBY, Carnihilation,
+  Retro Crisis '99) aanvinken op welke toestellen het staat, met de stand per toestel.
+- Testtoestel: krijgt elke nieuwe versie als eerste. De andere volgen na "Naar alle toestellen"; "Terug naar
+  build X" zet overal de vorige versie terug.
+- Verwijderen gebeurt enkel na uitvinken en bevestigen.
+- `POST /api/arcade/v1/own-games` — gameinnserver meldt welke versies klaarstaan (zelfde token als de scores).
+- `POST /api/device/v1/own-games` — Playscope meldt wat er staat en krijgt terug wat er moet staan.
+- `Domain/Games/OwnGames` met de regels, `tests/Feature/OwnGamesTest`.
+
+## Migrations
+
+`php artisan migrate` (gebeurt automatisch bij de deploy): own_games, own_game_builds, own_game_devices, en
+kolommen in arcade_sources en venue_devices.
+
+## Handmatige stappen
+
+1. Eerst PlayDrive uitrollen, dan asphyxia V003, dan Playscope V005.
+2. In de tab "Eigen spellen" een testtoestel kiezen en de spellen aanvinken.

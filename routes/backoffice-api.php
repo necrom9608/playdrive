@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\Backoffice\ImageProxyController;
 use App\Http\Controllers\Api\Backoffice\MailLogController;
 use App\Http\Controllers\Api\Backoffice\OpeningHoursController;
 use App\Http\Controllers\Api\Backoffice\OptionController;
+use App\Http\Controllers\Api\Backoffice\OwnGameController;
 use App\Http\Controllers\Api\Backoffice\PhysicalCardController;
 use App\Http\Controllers\Api\Backoffice\PricingEngineController;
 use App\Http\Controllers\Api\Backoffice\ProductCategoryController;
@@ -165,6 +166,14 @@ Route::prefix('api/backoffice')->group(function () {
         Route::delete('/device-groups/{deviceGroup}', [DeviceGroupController::class, 'destroy']);
         Route::post('/device-groups/{deviceGroup}/next', [DeviceGroupController::class, 'next']);
         Route::post('/device-groups/{deviceGroup}/pause', [DeviceGroupController::class, 'pause']);
+
+        // Eigen spellen (TubeGames, ORBLES, ...): welk spel op welk toestel, versies vrijgeven of terugdraaien
+        Route::get('/own-games', [OwnGameController::class, 'index']);
+        Route::put('/own-games/test-devices/{venueDevice}', [OwnGameController::class, 'setTestDevice']);
+        Route::put('/own-games/{ownGame}/devices/{venueDevice}', [OwnGameController::class, 'setDevice']);
+        Route::post('/own-games/{ownGame}/release', [OwnGameController::class, 'release']);
+        Route::post('/own-games/{ownGame}/rollback', [OwnGameController::class, 'rollback']);
+        Route::post('/own-games/{ownGame}/restore', [OwnGameController::class, 'restore']);
 
         // Stroom: DIRIGERA-hubs, opstartgolven, stekker ↔ speelplek (koppelen gebeurt aan de kassa)
         Route::get('/power', [PowerController::class, 'index']);
