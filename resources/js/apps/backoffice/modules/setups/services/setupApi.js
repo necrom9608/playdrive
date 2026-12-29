@@ -67,7 +67,7 @@ export function updateTabletGame(id, payload) {
 export function deleteTabletGame(id) {
     return apiFetch(`${BASE}/tablet-games/${id}`, { method: 'DELETE' })
 }
-/** { game_id (null = wachtscherm), room, device_ids } → { launched: [{device_id, name, seat, url}], games } */
+/** { game_id (null = wachtscherm), room, device_ids, pc_id } → { launched: [{device_id, name, seat, url}], games } */
 export function launchTablets(payload) {
     return apiFetch(`${BASE}/tablet-games/launch`, { method: 'POST', body: JSON.stringify(payload) })
 }

@@ -33,6 +33,24 @@
             </button>
         </div>
 
+        <!-- Pc (vaste kamer per pc) -->
+        <div v-if="selected?.per_pc && pcs.length" class="mt-5">
+            <span class="block text-sm font-medium text-slate-300">Op welke pc speel je?</span>
+            <div class="mt-2 grid gap-2 sm:grid-cols-3">
+                <button
+                    v-for="p in pcs"
+                    :key="p.id"
+                    type="button"
+                    class="flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm transition"
+                    :class="pcId === p.id ? 'border-blue-500 bg-blue-500/15 text-white' : 'border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800'"
+                    @click="selectPc(p)"
+                >
+                    <span class="truncate">{{ p.name || `Pc #${p.id}` }}</span>
+                    <span class="ml-auto shrink-0 font-mono text-xs text-slate-500">{{ selected.rooms?.[p.id] || 'nieuw' }}</span>
+                </button>
+            </div>
+        </div>
+
         <!-- Kamercode -->
         <div v-if="selected?.needs_room" class="mt-5 space-y-2">
             <span class="block text-sm font-medium text-slate-300">Kamercode</span>
@@ -44,7 +62,11 @@
                 class="input w-40 font-mono uppercase tracking-widest"
                 @keydown.enter.prevent="launch(false)"
             >
-            <p class="text-xs text-slate-500">
+            <p v-if="selected.per_pc" class="text-xs text-slate-500">
+                De code staat op het tv-scherm en wordt onthouden{{ pc ? ` voor ${pc.name || 'deze pc'}` : '' }}.
+                Zet in TubeGames op de werkbon "Vaste kamercode" aan, dan houdt de pc altijd dezelfde code.
+            </p>
+            <p v-else class="text-xs text-slate-500">
                 Wordt onthouden voor de volgende keer. Met een vaste kamer in de game (bv. GAME) hoef je hem nooit te wijzigen.
             </p>
         </div>
@@ -138,6 +160,8 @@ const emit = defineEmits(['close', 'launched'])
 
 const games = ref([])
 const tablets = ref([])
+const pcs = ref([])
+const pcId = ref(null)       // gekozen pc bij een game met een kamer per pc
 const selectedId = ref(null)   // id van de game, 0 = wachtscherm, null = niets gekozen
 const room = ref('')
 const chosen = ref([])
@@ -148,6 +172,7 @@ const manage = ref(false)
 const form = reactive({ id: null, name: '', url: '', default_room: '' })
 
 const selected = computed(() => games.value.find((g) => g.id === selectedId.value) || null)
+const pc = computed(() => pcs.value.find((p) => p.id === pcId.value) || null)
 const onlineCount = computed(() => tablets.value.filter((t) => t.online).length)
 const summary = computed(() => `${onlineCount.value} van ${tablets.value.length} tablets online`)
 
@@ -183,6 +208,13 @@ function badgeClass(t) {
 function selectGame(g) {
     selectedId.value = g ? g.id : 0
     room.value = g?.default_room || ''
+    pcId.value = g?.per_pc && room.value ? pcs.value.find((p) => g.rooms?.[p.id] === room.value)?.id ?? null : null
+    done.value = ''
+}
+
+function selectPc(p) {
+    pcId.value = p.id
+    room.value = selected.value?.rooms?.[p.id] || ''
     done.value = ''
 }
 
@@ -200,6 +232,7 @@ async function load() {
         const res = await fetchTabletGames()
         games.value = res.games ?? []
         tablets.value = res.tablets ?? []
+        pcs.value = res.pcs ?? []
         if (!chosen.value.length) selectOnline()
         if (selectedId.value === null && games.value.length) selectGame(games.value[0])
     } catch (e) {
@@ -223,6 +256,7 @@ async function launch(toIdle = false) {
             game_id: game?.id ?? null,
             room: game?.needs_room ? room.value.trim().toUpperCase() : null,
             device_ids: chosen.value,
+            pc_id: game?.per_pc ? pcId.value : null,
         })
         games.value = res.games ?? games.value
         const n = res.launched?.length ?? 0

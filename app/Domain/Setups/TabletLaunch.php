@@ -15,6 +15,7 @@ use Illuminate\Validation\ValidationException;
  *   {seat}       stoelnummer 1, 2, 3 … in de volgorde van de toestelnamen
  *   {device}     naam van het toestel (url-gecodeerd)
  *   {device_id}  id van het toestel
+ * Kies je bij een game met een kamer per pc (TubeGames) een pc, dan wordt de code bij die pc onthouden.
  * Elke tablet krijgt een set_url-opdracht (binnen ±5 s) en bewaart de pagina als start_url,
  * zodat hij er na een herstart of als hij offline was ook weer op staat.
  */
@@ -24,7 +25,7 @@ final class TabletLaunch
      * @param  Collection<int, VenueDevice>  $tablets
      * @return array<int, array{device_id:int, name:?string, seat:int, url:?string}>
      */
-    public static function launch(?TabletGame $game, ?string $room, Collection $tablets, ?int $userId = null): array
+    public static function launch(?TabletGame $game, ?string $room, Collection $tablets, ?int $userId = null, ?VenueDevice $pc = null): array
     {
         $room = strtoupper(trim((string) $room));
         if ($game && $game->needsRoom() && $room === '') {
@@ -33,6 +34,11 @@ final class TabletLaunch
 
         if ($game && $room !== '' && $game->needsRoom() && $game->default_room !== $room) {
             $game->forceFill(['default_room' => $room])->save();   // volgende keer al ingevuld
+        }
+
+        if ($pc && $game?->perPc()) {
+            $rooms = array_filter($game->rooms, fn ($code) => $code !== $room);   // een code hoort bij één pc
+            $game->forceFill(['rooms' => [$pc->id => $room] + $rooms])->save();
         }
 
         $sorted = $tablets->sortBy(fn (VenueDevice $d) => mb_strtolower((string) $d->name), SORT_NATURAL)->values();
