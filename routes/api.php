@@ -65,9 +65,9 @@ Route::post('/webhooks/resend', ResendWebhookController::class)->middleware('thr
 
 // Arcade-scores: playdrive-sync op de rhythm-server van een venue (Bearer-token per bron)
 //   token aanmaken: php artisan arcade:source <tenant> "<naam>"
-Route::post('/arcade/v1/sync', ArcadeSyncController::class)->middleware(['arcade.source', 'throttle:120,1']);
+Route::post('/arcade/v1/sync', ArcadeSyncController::class)->middleware(['arcade.source', 'throttle:arcade-source']);
 // Eigen spellen die op dezelfde server klaarstaan (spellen-sync), voor Speelplekken → Eigen spellen
-Route::post('/arcade/v1/own-games', ArcadeOwnGamesController::class)->middleware(['arcade.source', 'throttle:120,1']);
+Route::post('/arcade/v1/own-games', ArcadeOwnGamesController::class)->middleware(['arcade.source', 'throttle:arcade-source']);
 
 // Energiemeter (HomeWizard P1): metingen van de kassa-app die de meter in het lokale netwerk uitleest
 //   token: Frontdesk → Zaal → tandwiel → Energiemeter
@@ -100,11 +100,12 @@ Route::prefix('playscope-tablet')->middleware('throttle:120,1')->group(function 
 // Onbemande toestellen (kiosk, Playscope)
 //   koppelen: toestel toont code → backoffice Speelplekken → Toestellen → Toestel koppelen
 Route::prefix('device/v1')->group(function () {
-    Route::post('/pair/start', [DevicePairingController::class, 'start'])->middleware('throttle:30,1');
-    Route::post('/pair/poll', [DevicePairingController::class, 'poll'])->middleware('throttle:600,1');   // per IP: alle PC's achter één NAT
+    Route::post('/pair/start', [DevicePairingController::class, 'start'])->middleware('throttle:device-pair-start');
+    Route::post('/pair/poll', [DevicePairingController::class, 'poll'])->middleware('throttle:device-pair-poll');
 
-    // per IP: alle Playscope-pc's van een venue zitten achter één NAT en halen elke 5 s opdrachten op
-    Route::middleware(['venue.device', 'throttle:1500,1'])->group(function () {
+    // per toestel (AppServiceProvider): een gewone throttle:N,1 telt mee voor alle andere gewone throttles van hetzelfde
+    // IP-adres. Een zaal vol toestellen, die elke 5 s opdrachten ophalen, blokkeerde zo de gsm's op dezelfde wifi.
+    Route::middleware(['venue.device', 'throttle:venue-device'])->group(function () {
         Route::get('/me', [DeviceController::class, 'me']);
         Route::post('/heartbeat', [DeviceController::class, 'heartbeat']);
 

@@ -44,7 +44,7 @@ Route::prefix('api/staff')->group(function () {
 
         // Toestellen koppelen (QR-code op Playscope/kiosk scannen) — enkel admins
         Route::get('/devices/setups', [StaffDeviceController::class, 'setups']);
-        Route::get('/devices/pairing/{code}', [StaffDeviceController::class, 'lookup'])->middleware('throttle:60,1');
-        Route::post('/devices/claim', [StaffDeviceController::class, 'claim'])->middleware('throttle:30,1');
+        Route::get('/devices/pairing/{code}', [StaffDeviceController::class, 'lookup'])->middleware('throttle:staff-pairing');
+        Route::post('/devices/claim', [StaffDeviceController::class, 'claim'])->middleware('throttle:staff-pairing');
     });
 });

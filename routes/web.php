@@ -69,7 +69,7 @@ Route::get('/borderel/{token}/photos/{index}', [\App\Http\Controllers\Website\Pu
 Route::get('/media/banners/{kind}/{id}', [\App\Http\Controllers\Website\BannerMediaController::class, 'show'])
     ->whereIn('kind', ['game', 'setup'])
     ->whereNumber('id')
-    ->middleware('throttle:600,1');
+    ->middleware('throttle:venue-banners');
 
 // Afmeldlink uit de mail "je #1 is overgenomen" (ondertekende URL, geen login nodig) — vóór de website catch-all
 Route::get('/arcade/meldingen-uit/{account}', function (\App\Models\Account $account) {
