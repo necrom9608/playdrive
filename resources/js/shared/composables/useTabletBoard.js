@@ -30,10 +30,10 @@ export function useTabletBoard(api) {
         chosen.value = chosen.value.filter((id) => tablets.value.some((t) => t.id === id))
     }
 
-    /** De kamer die bij de gekozen game en pc hoort. */
+    /** De vaste kamer van de zaak, of anders die van de gekozen pc. */
     function fillRoom() {
         const g = game.value
-        room.value = (g?.per_pc && pcId.value ? g.rooms?.[pcId.value] : g?.default_room) || ''
+        room.value = g?.default_room || (g?.per_pc && g.rooms?.[pcId.value]) || ''
     }
 
     function selectGame(id) {
@@ -52,6 +52,11 @@ export function useTabletBoard(api) {
         }
         fillRoom()
     }
+
+    /** Uitleg onder de kamercode. */
+    const roomHint = computed(() => (game.value?.per_pc && game.value.default_room
+        ? `Normaal altijd ${game.value.default_room}. Staat er een andere code op de tv, neem dan die.`
+        : 'De code staat op de tv en wordt onthouden voor de volgende keer.'))
 
     function toggle(id) {
         chosen.value = chosen.value.includes(id) ? chosen.value.filter((x) => x !== id) : [...chosen.value, id]
@@ -79,7 +84,7 @@ export function useTabletBoard(api) {
             if (!code) continue
             gameId.value = g.id
             room.value = code
-            const known = pcs.value.find((p) => g.rooms?.[p.id] === code)
+            const known = !g.default_room && pcs.value.find((p) => g.rooms?.[p.id] === code)
             if (known) pcId.value = known.id
             return 'room'
         }
@@ -131,7 +136,7 @@ export function useTabletBoard(api) {
         return at ? `${t.game} · ${at}` : t.game
     }
 
-    return { games, tablets, pcs, chosen, gameId, pcId, room, loaded, busy, error, game, pc, count, ready, load, launch, selectGame, selectPc, toggle, scanned, where }
+    return { games, tablets, pcs, chosen, gameId, pcId, room, roomHint, loaded, busy, error, game, pc, count, ready, load, launch, selectGame, selectPc, toggle, scanned, where }
 }
 
 function plain(name) {

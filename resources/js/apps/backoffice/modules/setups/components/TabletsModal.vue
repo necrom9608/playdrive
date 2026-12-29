@@ -46,7 +46,7 @@
                     @click="selectPc(p)"
                 >
                     <span class="truncate">{{ p.name || `Pc #${p.id}` }}</span>
-                    <span class="ml-auto shrink-0 font-mono text-xs text-slate-500">{{ selected.rooms?.[p.id] || 'nieuw' }}</span>
+                    <span v-if="!selected.default_room" class="ml-auto shrink-0 font-mono text-xs text-slate-500">{{ selected.rooms?.[p.id] || 'nieuw' }}</span>
                 </button>
             </div>
         </div>
@@ -62,7 +62,10 @@
                 class="input w-40 font-mono uppercase tracking-widest"
                 @keydown.enter.prevent="launch(false)"
             >
-            <p v-if="selected.per_pc" class="text-xs text-slate-500">
+            <p v-if="selected.per_pc && selected.default_room" class="text-xs text-slate-500">
+                In de zaak heet de kamer altijd {{ selected.default_room }}. Staat er een andere code op de tv, omdat er al een pc in die kamer speelt, neem dan die.
+            </p>
+            <p v-else-if="selected.per_pc" class="text-xs text-slate-500">
                 De code staat op het tv-scherm en wordt onthouden{{ pc ? ` voor ${pc.name || 'deze pc'}` : '' }}.
                 Zet in TubeGames op de werkbon "Vaste kamercode" aan, dan houdt de pc altijd dezelfde code.
             </p>
@@ -229,13 +232,13 @@ function badgeClass(t) {
 function selectGame(g) {
     selectedId.value = g ? g.id : 0
     room.value = g?.default_room || ''
-    pcId.value = g?.per_pc && room.value ? pcs.value.find((p) => g.rooms?.[p.id] === room.value)?.id ?? null : null
+    pcId.value = null
     done.value = ''
 }
 
 function selectPc(p) {
     pcId.value = p.id
-    room.value = selected.value?.rooms?.[p.id] || ''
+    room.value = selected.value?.default_room || selected.value?.rooms?.[p.id] || ''
     done.value = ''
 }
 

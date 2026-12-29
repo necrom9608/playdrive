@@ -15,7 +15,8 @@ use Illuminate\Validation\ValidationException;
  *   {seat}       stoelnummer 1, 2, 3 … in de volgorde van de toestelnamen
  *   {device}     naam van het toestel (url-gecodeerd)
  *   {device_id}  id van het toestel
- * Kies je bij een game met een kamer per pc (TubeGames) een pc, dan wordt de code bij die pc onthouden.
+ * Een game met een kamer per pc (TubeGames) heeft in de zaak één vaste kamer (default_room, GAME): de pc krijgt ze vanzelf.
+ * Maak je die leeg bij "Games beheren", dan wordt de code per pc onthouden.
  * Elke tablet krijgt een set_url-opdracht (binnen ±5 s) en bewaart de pagina als start_url,
  * zodat hij er na een herstart of als hij offline was ook weer op staat. De schermstand van de game gaat mee.
  */
@@ -32,11 +33,11 @@ final class TabletLaunch
             throw ValidationException::withMessages(['room' => 'Geef de kamercode in.']);
         }
 
-        if ($game && $room !== '' && $game->needsRoom() && $game->default_room !== $room) {
+        if ($game && $room !== '' && $game->needsRoom() && ! $game->perPc() && $game->default_room !== $room) {
             $game->forceFill(['default_room' => $room])->save();   // volgende keer al ingevuld
         }
 
-        if ($pc && $game?->perPc()) {
+        if ($pc && $game?->perPc() && ! $game->default_room) {
             $rooms = array_filter($game->rooms, fn ($code) => $code !== $room);   // een code hoort bij één pc
             $game->forceFill(['rooms' => [$pc->id => $room] + $rooms])->save();
         }

@@ -48,6 +48,7 @@ class TabletGamesTest extends TestCase
             '2026_12_29_100000_add_tubegames_to_tablet_games',
             '2026_12_29_200000_add_tablet_pc_to_venue_devices',
             '2026_12_29_300000_add_orientation_to_tablet_games',
+            '2026_12_29_400000_set_fixed_room_for_tubegames',
         ] as $file) {
             Artisan::call('migrate', ['--path' => "database/migrations/{$file}.php", '--force' => true]);
         }
@@ -91,8 +92,19 @@ class TabletGamesTest extends TestCase
         $this->assertFalse(Schema::hasColumn('tablet_games', 'rooms'));
     }
 
-    public function test_kamer_wordt_per_pc_onthouden(): void
+    public function test_vaste_kamer_van_de_zaak(): void
     {
+        $this->getJson(self::API)->assertJsonPath('games.1.default_room', 'GAME')->assertJsonPath('games.0.default_room', null);
+        $this->start(['pc_id' => 1, 'room' => 'GAME'])->assertOk()->assertJsonPath('launched.0.url', 'https://tubegames.playmix.be/GAME?wait');
+
+        // Tweede pc met een gewone code: eenmalig, de volgende keer staat er weer GAME.
+        $this->start(['pc_id' => 2, 'room' => 'BCDF'])->assertOk()->assertJsonPath('games.1.default_room', 'GAME');
+        $this->assertSame([], $this->tube()->rooms);
+    }
+
+    public function test_kamer_wordt_per_pc_onthouden_zonder_vaste_kamer(): void
+    {
+        $this->tube()->update(['default_room' => null]);
         $this->start(['pc_id' => 1, 'room' => 'kwtr'])->assertOk()
             ->assertJsonPath('launched.0.name', 'Tablet 2')
             ->assertJsonPath('launched.0.url', 'https://tubegames.playmix.be/KWTR?wait');
@@ -105,6 +117,7 @@ class TabletGamesTest extends TestCase
         // Een code hoort bij één pc: verhuist ze, dan is de oude pc ze kwijt.
         $this->start(['pc_id' => 2, 'room' => 'KWTR'])->assertOk();
         $this->assertSame([2 => 'KWTR'], $this->tube()->rooms);
+        $this->assertNull($this->tube()->default_room);
     }
 
     public function test_enkel_eigen_pcs_en_met_code(): void

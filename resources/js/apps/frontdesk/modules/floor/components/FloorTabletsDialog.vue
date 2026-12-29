@@ -54,7 +54,7 @@
                         <h3 class="title">Kamercode</h3>
                         <div class="flex items-center gap-4">
                             <input v-model="room" maxlength="12" autocomplete="off" class="w-40 rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3 font-mono uppercase tracking-widest text-white outline-none focus:border-blue-500" @keydown.enter.prevent="start(false)">
-                            <p class="flex-1 text-xs text-slate-500">De code staat op het tv-scherm en wordt onthouden voor de volgende keer.</p>
+                            <p class="flex-1 text-xs text-slate-500">{{ board.roomHint.value }}</p>
                         </div>
                     </section>
                 </div>

@@ -63,7 +63,7 @@
                 <CameraIcon class="h-5 w-5" /> Van de tv
               </button>
             </div>
-            <p class="mt-2 text-xs text-slate-500">De code wordt onthouden voor de volgende keer.</p>
+            <p class="mt-2 text-xs text-slate-500">{{ board.roomHint.value }}</p>
           </div>
 
           <div class="space-y-2">
