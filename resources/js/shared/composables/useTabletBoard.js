@@ -4,7 +4,7 @@ import { computed, ref } from 'vue'
  * Tablets bedienen: gedeeld door de frontdesk (Tablets) en de staff-app.
  * API: App\Domain\Setups\TabletBoard.
  *
- * @param {{ load: () => Promise, launch: (payload) => Promise, display: (payload) => Promise }} api
+ * @param {{ load: () => Promise, launch: (payload) => Promise, display: (payload) => Promise, power: (payload) => Promise }} api
  */
 export function useTabletBoard(api) {
     const games = ref([])
@@ -130,7 +130,7 @@ export function useTabletBoard(api) {
 
     /** Tablets waar helderheid en volume voor gelden: de gekozen, of allemaal. */
     const targets = computed(() => (chosen.value.length ? tablets.value.filter((t) => chosen.value.includes(t.id)) : tablets.value))
-    const free = computed(() => tablets.value.filter((t) => t.online && !t.game))
+    const free = computed(() => tablets.value.filter((t) => t.online && !t.game && !isOff(t)))
 
     /** { brightness } | { volume } | { auto_dim } voor de gekozen tablets, of allemaal. @returns {Promise<boolean>} */
     async function display(values) {
@@ -139,15 +139,43 @@ export function useTabletBoard(api) {
         return Boolean(res)
     }
 
+    /** Uit- of aanzetten: de gekozen tablets, of allemaal. @returns {Promise<number|null>} hoeveel er veranderen */
+    async function power(on) {
+        const res = await run(() => api.power({ device_ids: chosen.value, on }), 'Versturen mislukt.')
+        if (!res) return null
+        take(res)
+        return res.count
+    }
+
     /** Waar staat deze tablet nu op? */
     function where(t) {
         if (!t.online) return 'offline'
+        if (isOff(t)) return offText(t)
         if (!t.game) return 'vrij'
         const at = pcs.value.find((p) => p.id === t.pc_id)?.name
         return at ? `${t.game} · ${at}` : t.game
     }
 
-    return { games, tablets, pcs, chosen, gameId, pcId, room, roomHint, loaded, busy, error, game, pc, count, ready, targets, free, take, load, launch, display, selectGame, selectPc, toggle, scanned, where }
+    return { games, tablets, pcs, chosen, gameId, pcId, room, roomHint, loaded, busy, error, game, pc, count, ready, targets, free, take, load, launch, display, power, selectGame, selectPc, toggle, scanned, where }
+}
+
+/** Uitgezet vanuit PlayDrive, of nog niet helemaal wakker? Met een oude app blijft het wachtscherm gewoon aan. */
+export function isOff(t) {
+    return t.asleep || (t.off && t.has_display)
+}
+
+/** off = wat gevraagd is, asleep = wat de tablet zelf meldt. */
+export function offText(t) {
+    if (!t.off) return 'Gaat aan…'
+    return t.asleep ? 'Uit' : 'Gaat uit…'
+}
+
+/** Uitleg voor slapende tablets die niet aan de lader hangen, of ''. */
+export function slowNote(tablets) {
+    const slow = tablets.filter((t) => t.online && t.asleep && !t.charging)
+    if (!slow.length) return ''
+    const who = slow.length === 1 ? `${slow[0].name || `Tablet ${slow[0].id}`} hangt` : `${slow.length} tablets hangen`
+    return `${who} niet aan de lader. Aanzetten kan daar tot 10 minuten duren. Sneller: druk op de aan/uit-knop en tik op het scherm.`
 }
 
 /** Batterij bijna leeg en niet aan de lader? */

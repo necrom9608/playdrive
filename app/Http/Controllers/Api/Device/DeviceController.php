@@ -26,10 +26,10 @@ use Illuminate\Http\Request;
  * En `settings`: instellingen van dit toestel ({ idle_minutes }: game afsluiten na zoveel
  * minuten zonder input, 0 = uit; group_id: in een rotatiegroep → POST /rotation).
  * Een tablet krijgt als `update` de actieve tablet-release (App\Domain\Setups\TabletRelease).
- * Voor een tablet zijn de settings { start_url, allowed_hosts, orientation, brightness, idle_brightness, volume }
+ * Voor een tablet zijn de settings { start_url, allowed_hosts, orientation, brightness, idle_brightness, volume, off }
  * (zie VenueDevice::deviceSettings).
  * Een tablet stuurt ook state.url (de getoonde pagina) en telemetry { battery, charging, wifi_rssi, brightness,
- * volume, volume_set (het volume dat PlayDrive het laatst vroeg) }.
+ * volume, volume_set (het volume dat PlayDrive het laatst vroeg), off (slaapt hij?), woken (hier zelf aangezet) }.
  */
 class DeviceController extends Controller
 {
@@ -64,6 +64,8 @@ class DeviceController extends Controller
             'telemetry.brightness' => ['nullable', 'integer', 'min:0', 'max:100'],
             'telemetry.volume'     => ['nullable', 'integer', 'min:0', 'max:100'],
             'telemetry.volume_set' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'telemetry.off'        => ['nullable', 'boolean'],
+            'telemetry.woken'      => ['nullable', 'integer', 'min:0'],
             // Controles van Playscope (zie migratie 2026_11_06_100000): enkel gekende sleutels.
             'checks'             => ['nullable', 'array'],
             'checks.input_group' => ['nullable', 'boolean'],
@@ -85,7 +87,7 @@ class DeviceController extends Controller
         }
 
         if (array_key_exists('telemetry', $data)) {
-            $fill['telemetry'] = $data['telemetry'] ? array_intersect_key($data['telemetry'], array_flip(['battery', 'charging', 'wifi_rssi', 'brightness', 'volume', 'volume_set'])) : null;
+            $fill['telemetry'] = $data['telemetry'] ? array_intersect_key($data['telemetry'], array_flip(['battery', 'charging', 'wifi_rssi', 'brightness', 'volume', 'volume_set', 'off'])) : null;
         }
 
         $before = $device->type === 'playscope' ? TabletBoard::playing($device) : null;
@@ -98,6 +100,7 @@ class DeviceController extends Controller
             TabletBoard::pcReported($device, $before);
         } elseif ($device->type === 'tablet') {
             TabletBoard::settle($device);
+            TabletBoard::switchedOn($device, $data['telemetry']['woken'] ?? null);
         }
 
         $device->load('setup');

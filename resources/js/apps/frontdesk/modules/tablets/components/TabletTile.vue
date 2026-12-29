@@ -10,7 +10,7 @@
                 class="flex overflow-hidden rounded-lg border-4 border-slate-700 bg-black"
                 :class="portrait ? 'h-28 w-[4.5rem]' : 'h-24 w-[9.5rem]'"
             >
-                <span v-if="tablet.online" class="flex h-full w-full" :style="{ opacity: light }">
+                <span v-if="tablet.online && !off" class="flex h-full w-full" :style="{ opacity: light }">
                     <GameArt v-if="tablet.game" :game="game ?? { name: tablet.game }" class="h-full w-full" />
                     <span v-else class="flex h-full w-full items-center justify-center bg-gray-900">
                         <img :src="waitEmblem" alt="" class="h-12 w-12 object-contain">
@@ -36,8 +36,8 @@
                 </template>
             </span>
             <span class="flex items-center justify-between gap-2 text-[13px]">
-                <span class="min-w-0 truncate" :class="low ? 'text-amber-300' : !tablet.online ? 'text-slate-400' : tablet.game ? 'text-emerald-200' : 'text-slate-300'">{{ status }}</span>
-                <span v-if="tablet.online && level !== null" class="inline-flex shrink-0 items-center gap-1 text-slate-300" title="Helderheid">
+                <span class="min-w-0 truncate" :class="low ? 'text-amber-300' : !tablet.online || off ? 'text-slate-400' : tablet.game ? 'text-emerald-200' : 'text-slate-300'">{{ status }}</span>
+                <span v-if="tablet.online && !off && level !== null" class="inline-flex shrink-0 items-center gap-1 text-slate-300" title="Helderheid">
                     <SunIcon class="h-4 w-4" />{{ level }}%
                 </span>
             </span>
@@ -49,7 +49,7 @@
 import { computed } from 'vue'
 import { BoltIcon, CheckIcon, SunIcon } from '@heroicons/vue/24/outline'
 import GameArt from '../../../../../shared/components/tablets/GameArt.vue'
-import { lowBattery, screenLevel } from '../../../../../shared/composables/useTabletBoard'
+import { isOff, lowBattery, screenLevel } from '../../../../../shared/composables/useTabletBoard'
 import { tabletStatus, wifiQuality } from '../utils/tabletText'
 
 // Het embleem van het wachtscherm. Als variabele: Vite zoekt vaste paden in de template op bij het bouwen.
@@ -62,6 +62,7 @@ const props = defineProps({
     selected: { type: Boolean, default: false },
 })
 
+const off = computed(() => isOff(props.tablet))
 const low = computed(() => lowBattery(props.tablet))
 const portrait = computed(() => props.tablet.online && props.game?.orientation === 'portrait')
 const level = computed(() => screenLevel(props.tablet))

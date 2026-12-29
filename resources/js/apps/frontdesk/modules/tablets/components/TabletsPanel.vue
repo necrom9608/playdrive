@@ -83,6 +83,16 @@
                 <p v-if="note" class="text-[13px] text-amber-300">{{ note }}</p>
             </section>
 
+            <!-- Aan en uit -->
+            <section>
+                <h3 class="section-title">Aan en uit</h3>
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" class="btn justify-center" :disabled="busy || targets.every((t) => t.off)" @click="power(false)"><MoonIcon class="h-5 w-5" /> {{ chosen.length ? 'Uitzetten' : 'Alles uitzetten' }}</button>
+                    <button type="button" class="btn justify-center" :disabled="busy || !targets.some((t) => t.off)" @click="power(true)"><SunIcon class="h-5 w-5" /> {{ chosen.length ? 'Aanzetten' : 'Alles aanzetten' }}</button>
+                </div>
+                <p v-if="slow" class="mt-3 text-[13px] text-slate-400">{{ slow }}</p>
+            </section>
+
             <!-- Bediening -->
             <section v-if="chosen.length">
                 <h3 class="section-title">Bediening</h3>
@@ -133,10 +143,10 @@
 
 <script setup>
 import { computed, reactive, ref } from 'vue'
-import { ArrowPathIcon, ChatBubbleOvalLeftEllipsisIcon, IdentificationIcon, PowerIcon } from '@heroicons/vue/24/outline'
+import { ArrowPathIcon, ChatBubbleOvalLeftEllipsisIcon, IdentificationIcon, MoonIcon, PowerIcon, SunIcon } from '@heroicons/vue/24/outline'
 import GameArt from '../../../../../shared/components/tablets/GameArt.vue'
 import TabletSlider from '../../../../../shared/components/tablets/TabletSlider.vue'
-import { BRIGHTNESS_PRESETS, needsAttention, oldAppNote } from '../../../../../shared/composables/useTabletBoard'
+import { BRIGHTNESS_PRESETS, isOff, needsAttention, oldAppNote, slowNote } from '../../../../../shared/composables/useTabletBoard'
 import FloorPinDialog from '../../floor/components/FloorPinDialog.vue'
 import { commandFloorTablets } from '../../floor/services/floorApi'
 import { useFloorStore } from '../../floor/stores/useFloorStore'
@@ -166,6 +176,7 @@ const subtitle = computed(() => (one.value ? tabletStatus(one.value, pcName(one.
 const attention = computed(() => tablets.value.filter(needsAttention))
 const autoDim = computed(() => targets.value.length > 0 && targets.value.every((t) => t.auto_dim))
 const note = computed(() => oldAppNote(targets.value))
+const slow = computed(() => slowNote(targets.value))
 
 const details = computed(() => {
     const t = one.value
@@ -173,7 +184,7 @@ const details = computed(() => {
     return [
         ['Batterij', t.battery === null ? 'Niet gekend' : `${t.battery}%${t.charging ? ', aan de lader' : ''}`],
         ['Wifi', wifi ? `${wifi.text.slice(5).replace(/^./, (c) => c.toUpperCase())} (${t.wifi_rssi} dBm)` : 'Niet gekend'],
-        ['Toont', t.game ?? 'Wachtscherm'],
+        ['Toont', isOff(t) ? 'Niets, het scherm is uit' : t.game ?? 'Wachtscherm'],
         ['App', `${t.app_version ?? 'Niet gekend'}${t.update ? `, ${t.update} staat klaar` : ''}`],
         ['Laatst gezien', t.last_seen_at ? seenAt(t.last_seen_at) : 'Nog nooit'],
     ]
@@ -207,6 +218,16 @@ async function start(idle) {
 
 async function display(values, undo) {
     if (!await board.display(values)) undo?.()   // de fout staat bovenaan de pagina
+}
+
+/** Uitzetten kan altijd terug, dus enkel vragen als er nog iemand speelt. */
+async function power(on) {
+    const playing = targets.value.filter((t) => t.online && t.game).length
+    if (!on && playing && !window.confirm(`${playing === 1 ? 'Er speelt nog 1 tablet' : `Er spelen nog ${playing} tablets`}. Toch uitzetten?`)) return
+    const n = await board.power(on)
+    if (n === null) return
+    floor.toast(`${countTablets(n)} ${n === 1 ? 'gaat' : 'gaan'} ${on ? 'aan' : 'uit'}`)
+    emit('clear')
 }
 
 async function command(name, label, extra = {}) {

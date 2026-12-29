@@ -33,8 +33,8 @@ final class DeviceCommands
         // Tablet. payload set_url: { url } (ook bewaard als start_url van het toestel)
         'set_url'     => 'Pagina instellen',
         'reload'      => 'Pagina herladen',
-        // payload: { brightness, idle_brightness, volume, set_volume? } — zie VenueDevice::tabletDisplay
-        'display'     => 'Helderheid en volume',
+        // payload: { brightness, idle_brightness, volume, off, set_volume? } — zie VenueDevice::tabletDisplay
+        'display'     => 'Scherm, volume, aan of uit',
     ];
 
     /** Welke opdrachten elk type toestel begrijpt. */

@@ -42,6 +42,7 @@ Route::prefix('api/staff')->group(function () {
         Route::get('/tablets', [StaffTabletController::class, 'index']);
         Route::post('/tablets/launch', [StaffTabletController::class, 'launch']);
         Route::post('/tablets/display', [StaffTabletController::class, 'display']);
+        Route::post('/tablets/power', [StaffTabletController::class, 'power']);
 
         // Toestellen koppelen (QR-code op Playscope/kiosk scannen) — enkel admins
         Route::get('/devices/setups', [StaffDeviceController::class, 'setups']);

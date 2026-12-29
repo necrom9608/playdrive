@@ -37,4 +37,13 @@ class StaffTabletController extends Controller
 
         return response()->json(TabletBoard::payload($currentTenant->id()));
     }
+
+    /** Tablets uit- of aanzetten. */
+    public function power(Request $request, CurrentTenant $currentTenant): JsonResponse
+    {
+        abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
+        $count = TabletBoard::power($request, $currentTenant->id(), $request->attributes->get('staff_user')?->id);
+
+        return response()->json(['count' => $count, ...TabletBoard::payload($currentTenant->id())]);
+    }
 }

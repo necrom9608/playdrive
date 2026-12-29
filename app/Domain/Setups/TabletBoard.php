@@ -17,6 +17,9 @@ use Illuminate\Support\Collection;
  *
  * Helderheid en volume: display() bewaart ze bij het toestel (een tablet die offline is krijgt ze later met zijn
  * heartbeat) en stuurt ze ook als opdracht, zodat het scherm binnen enkele seconden volgt.
+ *
+ * Uitzetten: power() zet tablet_off_at. De tablet gaat naar het wachtscherm, zet zijn scherm uit en slaapt. Aan de lader
+ * volgt hij binnen enkele seconden, anders om de 10 minuten. Zet iemand hem zelf aan, dan meldt hij dat (switchedOn).
  */
 final class TabletBoard
 {
@@ -58,7 +61,10 @@ final class TabletBoard
                 return [
                     'id'       => $d->id,
                     'name'     => $d->name,
-                    'online'   => $d->isOnline(),
+                    'online'   => $d->tabletReachable(),
+                    // off = gevraagd, asleep = de tablet meldt dat het zo is
+                    'off'      => $d->tablet_off_at !== null,
+                    'asleep'   => $d->tabletAsleep(),
                     'last_seen_at' => $d->last_seen_at?->toIso8601String(),
                     'battery'  => $d->telemetry['battery'] ?? null,
                     'charging' => (bool) ($d->telemetry['charging'] ?? false),
@@ -106,7 +112,7 @@ final class TabletBoard
 
         $fill = [];
         if (isset($data['brightness'])) {
-            $fill += ['tablet_brightness' => (int) $data['brightness'], 'tablet_closed_at' => null];
+            $fill['tablet_brightness'] = (int) $data['brightness'];
         }
         if (isset($data['volume'])) {
             $fill['tablet_volume'] = (int) $data['volume'];
@@ -129,7 +135,10 @@ final class TabletBoard
     public static function command(int $tenantId, array $deviceIds, string $command, ?array $payload = null, ?int $userId = null): int
     {
         $tablets = $deviceIds ? self::pick($tenantId, $deviceIds)->filter(fn (VenueDevice $d) => $d->isOnline()) : collect();
-        abort_if($tablets->isEmpty(), 422, 'Geen van de gekozen tablets is nu bereikbaar.');
+        if (in_array($command, ['identify', 'message'], true)) {
+            $tablets = $tablets->filter(fn (VenueDevice $d) => $d->tablet_off_at === null);   // op een zwart scherm ziet niemand iets
+        }
+        abort_if($tablets->isEmpty(), 422, 'Geen van de gekozen tablets staat aan en is bereikbaar.');
 
         foreach ($tablets as $tablet) {
             // De naam tonen is een gewoon bericht: dat kent ook een tablet met een oudere app.
@@ -141,15 +150,37 @@ final class TabletBoard
         return $tablets->count();
     }
 
-    /** Zaal sluiten: alle tablets naar het wachtscherm en bijna donker, tot er weer iemand speelt. */
-    public static function close(int $tenantId, ?int $userId = null): int
+    /**
+     * Tablets uit- of aanzetten: { device_ids[] (leeg = alle tablets), on }. Ook bij Zaal sluiten en Zaal openen.
+     *
+     * @return int aantal tablets dat verandert
+     */
+    public static function power(Request $request, int $tenantId, ?int $userId = null): int
     {
-        $tablets = self::pick($tenantId);
-        $tablets->each(fn (VenueDevice $d) => $d->forceFill(['tablet_closed_at' => now()]));
-        TabletLaunch::launch(null, null, $tablets, $userId);
+        $data = $request->validate([
+            'device_ids'   => ['nullable', 'array'],
+            'device_ids.*' => ['integer'],
+            'on'           => ['required', 'boolean'],
+        ]);
+        $on = (bool) $data['on'];
+        $tablets = self::pick($tenantId, $data['device_ids'] ?? [])
+            ->filter(fn (VenueDevice $d) => ($d->tablet_off_at === null) !== $on);
+
+        $tablets->each(fn (VenueDevice $d) => $d->forceFill(['tablet_off_at' => $on ? null : now()])->save());
+        if (! $on) {
+            TabletLaunch::launch(null, null, $tablets, $userId);
+        }
         $tablets->each(fn (VenueDevice $d) => self::sendDisplay($d, $userId));
 
         return $tablets->count();
+    }
+
+    /** Heartbeat van een tablet: iemand zette hem zelf weer aan (woken = de off die hij toen had). */
+    public static function switchedOn(VenueDevice $tablet, ?int $woken): void
+    {
+        if ($woken && $tablet->tablet_off_at?->getTimestamp() === $woken) {
+            $tablet->forceFill(['tablet_off_at' => null])->save();
+        }
     }
 
     /** set_volume: iemand koos het volume net, dus het wint van de volumeknoppen op de tablet. */

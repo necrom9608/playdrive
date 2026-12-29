@@ -73,7 +73,7 @@ class VenueDevice extends Model
             'tablet_brightness'  => 'integer',
             'tablet_volume'      => 'integer',
             'tablet_auto_dim'    => 'boolean',
-            'tablet_closed_at'   => 'datetime',
+            'tablet_off_at'      => 'datetime',
             'own_games_test'     => 'boolean',
             'own_games'          => 'array',
             'own_games_at'       => 'datetime',
@@ -135,19 +135,22 @@ class VenueDevice extends Model
         ];
     }
 
-    /** Vanzelf dimmen op het wachtscherm, en bijna donker als de zaal gesloten is (tot de volgende dag). */
+    /** Vanzelf dimmen op het wachtscherm; bijna donker als hij uitgezet is maar zijn app dat nog niet kent. */
     public const TABLET_DIM = 20;
-    public const TABLET_CLOSED = 5;
-    public const TABLET_CLOSED_HOURS = 12;
+    public const TABLET_OFF = 5;
+
+    /** Uitgezet en niet aan de lader meldt een tablet zich maar om de 10 minuten (zie Standby.kt in de app). */
+    public const TABLET_ASLEEP_SECONDS = 2400;
 
     /**
      * Helderheid en volume in procent (null = de stand van de tablet zelf). idle_brightness geldt op het
-     * wachtscherm. Gaat mee met elke heartbeat en meteen met de opdracht "display".
+     * wachtscherm. off = uitgezet sinds (unix-tijd), null = aan: het scherm gaat uit en de tablet slaapt, want
+     * echt uitschakelen laat Android niet toe. Gaat mee met elke heartbeat en meteen met de opdracht "display".
      */
     public function tabletDisplay(): array
     {
         $idle = match (true) {
-            (bool) $this->tablet_closed_at?->gt(now()->subHours(self::TABLET_CLOSED_HOURS)) => self::TABLET_CLOSED,
+            $this->tablet_off_at !== null => self::TABLET_OFF,
             (bool) $this->tablet_auto_dim => min(self::TABLET_DIM, $this->tablet_brightness ?? self::TABLET_DIM),
             default => null,
         };
@@ -156,7 +159,21 @@ class VenueDevice extends Model
             'brightness'      => $this->tablet_brightness,
             'idle_brightness' => $idle,
             'volume'          => $this->tablet_volume,
+            'off'             => $this->tablet_off_at?->getTimestamp(),
         ];
+    }
+
+    /** Slaapt de tablet echt (scherm uit)? Dat meldt hij zelf. */
+    public function tabletAsleep(): bool
+    {
+        return (bool) ($this->telemetry['off'] ?? false);
+    }
+
+    /** Online, of hij slaapt en meldde zich nog niet zo lang geleden. */
+    public function tabletReachable(): bool
+    {
+        return $this->isOnline()
+            || ($this->tabletAsleep() && $this->last_seen_at?->gt(now()->subSeconds(self::TABLET_ASLEEP_SECONDS)));
     }
 
     /** Kent de app op deze tablet helderheid en volume? Die meldt ze dan zelf. */

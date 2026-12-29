@@ -39,7 +39,7 @@ use Illuminate\Validation\Rule;
  *   POST /floor/tablets/launch               {game_id (null = wachtscherm), room, device_ids[], pc_id}
  *   POST /floor/tablets/display              {device_ids[] (leeg = alle), brightness, volume, auto_dim}
  *   POST /floor/tablets/commands             {device_ids[], command: identify|message|reload|reboot, payload?, pin?}
- *   POST /floor/tablets/close                zaal sluiten: alle tablets naar het wachtscherm en dimmen
+ *   POST /floor/tablets/power                {device_ids[] (leeg = alle), on} tablets uit- of aanzetten, ook bij zaal sluiten/openen
  *   POST /floor/shutdown-pcs                 alle online Playscope-pc's netjes uitzetten (zaal sluiten)
  */
 class FloorController extends Controller
@@ -291,12 +291,12 @@ class FloorController extends Controller
         )], 201);
     }
 
-    /** Zaal sluiten: ook de tablets. */
-    public function closeTablets(Request $request, CurrentTenant $currentTenant): JsonResponse
+    public function powerTablets(Request $request, CurrentTenant $currentTenant): JsonResponse
     {
         abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
+        $count = TabletBoard::power($request, $currentTenant->id(), $this->userId($request));
 
-        return response()->json(['count' => TabletBoard::close($currentTenant->id(), $this->userId($request))]);
+        return response()->json(['count' => $count, ...$this->tabletPayload($currentTenant)]);
     }
 
     /** Zaal sluiten, stap 1: alle online Playscope-pc's netjes laten afsluiten (daarna gaan de stekkers uit). */

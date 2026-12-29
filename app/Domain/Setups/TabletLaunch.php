@@ -52,7 +52,7 @@ final class TabletLaunch
                 'tablet_pc_id'     => $game ? $pc?->id : null,
                 'tablet_game_id'   => $game?->id,
                 'tablet_played_at' => null,
-                'tablet_closed_at' => $game ? null : $device->tablet_closed_at,
+                'tablet_off_at'    => $game ? null : $device->tablet_off_at,   // een spel zet hem weer aan
             ])->save();
             DeviceCommands::queue($device, 'set_url', ['url' => $url, 'orientation' => $device->tabletOrientation()], $userId);
             $out[] = ['device_id' => $device->id, 'name' => $device->name, 'seat' => $i + 1, 'url' => $url];

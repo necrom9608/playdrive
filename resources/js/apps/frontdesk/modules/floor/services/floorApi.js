@@ -43,9 +43,9 @@ export function displayFloorTablets(body) {
 export function commandFloorTablets(body) {
     return post('/floor/tablets/commands', body)
 }
-// Zaal sluiten: alle tablets naar het wachtscherm en dimmen → { count }
-export function closeFloorTablets() {
-    return post('/floor/tablets/close')
+// { device_ids (leeg = alle), on } → { count, games, tablets, pcs }
+export function powerFloorTablets(body) {
+    return post('/floor/tablets/power', body)
 }
 export function shutdownPcs() {
     return post('/floor/shutdown-pcs')

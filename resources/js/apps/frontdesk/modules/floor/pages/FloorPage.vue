@@ -222,16 +222,17 @@ function onChecklistCompleted() {
     if (power.hasHubs) {
         openSequence('close')
     } else {
-        floor.closeTablets()
+        floor.powerTablets(false)
         floor.toast('Afsluit-checklist afgerond')
     }
 }
 
 function startSequence() {
     if (sequenceMode.value === 'open') {
+        floor.powerTablets(true)
         power.openFloor()
     } else {
-        floor.closeTablets()
+        floor.powerTablets(false)
         power.closeFloor(() => floor.shutdownAllPcs())
     }
 }

@@ -53,6 +53,7 @@ class TabletGamesTest extends TestCase
             '2026_12_29_300000_add_orientation_to_tablet_games',
             '2026_12_29_400000_set_fixed_room_for_tubegames',
             '2026_12_29_500000_add_display_and_artwork_to_tablets',
+            '2026_12_29_600000_rename_tablet_closed_at_to_tablet_off_at',
         ] as $file) {
             Artisan::call('migrate', ['--path' => "database/migrations/{$file}.php", '--force' => true]);
         }
@@ -94,6 +95,17 @@ class TabletGamesTest extends TestCase
         $m->down();
         $this->assertSame(['ORBLES', 'ORBLES'], TabletGame::pluck('name')->all());
         $this->assertFalse(Schema::hasColumn('tablet_games', 'rooms'));
+
+        DB::table('venue_devices')->where('id', 5)->update(['tablet_off_at' => now()]);
+        $m = require database_path('migrations/2026_12_29_600000_rename_tablet_closed_at_to_tablet_off_at.php');
+        $m->down();
+        $m->down();
+        $this->assertTrue(Schema::hasColumn('venue_devices', 'tablet_closed_at'));
+        DB::table('venue_devices')->where('id', 5)->update(['tablet_closed_at' => now()]);
+        $m->up();
+        $m->up();
+        $this->assertNull(DB::table('venue_devices')->where('id', 5)->value('tablet_off_at'));   // niemand gaat vanzelf uit
+        $m->down();
 
         $m = require database_path('migrations/2026_12_29_500000_add_display_and_artwork_to_tablets.php');
         $m->up();
@@ -254,7 +266,7 @@ class TabletGamesTest extends TestCase
 
         // Niets gekozen = allemaal. De opdracht gaat enkel naar wie ze kent, de rest volgt met de heartbeat.
         $this->postJson("{$url}/display", ['brightness' => 40, 'volume' => 70])->assertOk()->assertJsonPath('tablets.0.brightness', 40);
-        $this->assertSame([5 => ['brightness' => 40, 'idle_brightness' => null, 'volume' => 70, 'set_volume' => true]], $this->queued('display'));
+        $this->assertSame([5 => ['brightness' => 40, 'idle_brightness' => null, 'volume' => 70, 'off' => null, 'set_volume' => true]], $this->queued('display'));
         $this->assertSame(40, $this->shine(4)['brightness']);
         $this->assertNull(VenueDevice::find(6)->tablet_brightness);
 
@@ -276,22 +288,48 @@ class TabletGamesTest extends TestCase
         $this->postJson("{$url}/display", ['brightness' => 0])->assertStatus(422);
     }
 
-    public function test_zaal_sluiten_neemt_de_tablets_mee(): void
+    public function test_tablets_uit_en_weer_aan(): void
     {
+        $url = '/api/frontdesk/floor/tablets';
         $this->shine(5);
+        $this->shine(4);
         $this->start(['pc_id' => 1, 'room' => 'KWTR']);
-        $this->postJson('/api/frontdesk/floor/tablets/close')->assertOk()->assertJsonPath('count', 2);
-        $this->assertSame(5, $this->queued('display')[5]['idle_brightness']);
-        $settings = $this->shine(5);
-        $this->assertSame([null, 5], [$settings['start_url'], $settings['idle_brightness']]);
-        $this->assertNotNull(VenueDevice::find(4)->tablet_closed_at);
-        $this->assertNull(VenueDevice::find(6)->tablet_closed_at);
 
-        $this->start(['pc_id' => 1, 'room' => 'KWTR', 'device_ids' => [5]]);   // er speelt weer iemand
-        $this->assertNull($this->shine(5)['idle_brightness']);
-        $this->assertSame(5, $this->shine(4)['idle_brightness']);
-        $this->travel(13)->hours();                                            // of het is de volgende dag
-        $this->assertNull($this->shine(4)['idle_brightness']);
+        // Zaal sluiten: niets gekozen = allemaal. Van een andere zaak blijf je af.
+        $this->postJson("{$url}/power", [])->assertStatus(422);
+        $this->postJson("{$url}/power", ['on' => false])->assertOk()->assertJsonPath('count', 2)
+            ->assertJsonPath('tablets.0.off', true)->assertJsonPath('tablets.0.asleep', false)->assertJsonPath('tablets.0.game', null);
+        $this->postJson("{$url}/power", ['on' => false])->assertOk()->assertJsonPath('count', 0);
+        $off = $this->queued('display')[5]['off'];
+        $this->assertIsInt($off);
+        $settings = $this->shine(5);
+        $this->assertSame([null, 5, $off], [$settings['start_url'], $settings['idle_brightness'], $settings['off']]);
+        $this->assertNull(VenueDevice::find(6)->tablet_off_at);
+
+        // Hij slaapt en meldt zich maar om de 10 minuten: toch niet "niet bereikbaar", tot hij te lang zwijgt.
+        $this->shine(5, ['off' => true]);
+        $this->travel(15)->minutes();
+        $this->getJson($url)->assertJsonPath('tablets.0.online', true)->assertJsonPath('tablets.0.asleep', true)->assertJsonPath('tablets.1.online', false);
+        $this->travel(30)->minutes();
+        $this->getJson($url)->assertJsonPath('tablets.0.online', false);
+
+        // Een bericht heeft geen zin op een zwart scherm.
+        $this->shine(5, ['off' => true]);
+        $this->postJson("{$url}/commands", ['device_ids' => [5], 'command' => 'identify'])->assertStatus(422);
+
+        // Helderheid wijzigen zet niets aan. Iemand zet hem op de tablet zelf aan: enkel als het om deze keer gaat.
+        $this->postJson("{$url}/display", ['device_ids' => [5], 'brightness' => 60])->assertJsonPath('tablets.0.off', true);
+        $this->assertSame($off, $this->shine(5, ['off' => true, 'woken' => $off - 50])['off']);
+        $this->assertNull($this->shine(5, ['off' => false, 'woken' => $off])['off']);
+        $this->getJson($url)->assertJsonPath('tablets.0.off', false)->assertJsonPath('tablets.1.off', true);
+
+        // Aanzetten vanuit PlayDrive, of door er een spel op te zetten.
+        $this->postJson('/api/staff/tablets/power', ['device_ids' => [4], 'on' => true])->assertOk()->assertJsonPath('count', 1);
+        $this->assertNull($this->shine(4)['off']);
+        $this->postJson('/api/staff/tablets/power', ['device_ids' => [4, 6], 'on' => false])->assertOk()->assertJsonPath('count', 1);
+        $this->start(['pc_id' => 1, 'room' => 'KWTR', 'device_ids' => [4]]);
+        $settings = $this->shine(4);
+        $this->assertSame([null, null], [$settings['off'], $settings['idle_brightness']]);
     }
 
     public function test_bediening_van_de_gekozen_tablets(): void

@@ -20,6 +20,7 @@
                     </div>
                     <button v-if="chosen.length" type="button" class="head-btn" @click="clear">Keuze wissen</button>
                     <button v-else type="button" class="head-btn" :disabled="!board.free.value.length" @click="chosen = board.free.value.map((t) => t.id)">Alle vrije kiezen</button>
+                    <button type="button" class="head-btn" :disabled="!shown.length || shown.every((t) => chosen.includes(t.id))" @click="chosen = shown.map((t) => t.id)">Alle kiezen</button>
                 </div>
             </div>
 
@@ -68,9 +69,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { DeviceTabletIcon } from '@heroicons/vue/24/outline'
 import GameArt from '../../../../../shared/components/tablets/GameArt.vue'
-import { needsAttention, useTabletBoard } from '../../../../../shared/composables/useTabletBoard'
+import { isOff, needsAttention, useTabletBoard } from '../../../../../shared/composables/useTabletBoard'
 import FloorToasts from '../../floor/components/FloorToasts.vue'
-import { displayFloorTablets, launchFloorTablets } from '../../floor/services/floorApi'
+import { displayFloorTablets, launchFloorTablets, powerFloorTablets } from '../../floor/services/floorApi'
 import TabletTile from '../components/TabletTile.vue'
 import TabletsPanel from '../components/TabletsPanel.vue'
 import { useTabletsStore } from '../stores/useTabletsStore'
@@ -83,25 +84,30 @@ const board = useTabletBoard({
     load: () => store.load(),
     launch: async (body) => store.set(await launchFloorTablets(body)),
     display: async (body) => store.set(await displayFloorTablets(body)),
+    power: async (body) => store.set(await powerFloorTablets(body)),
 })
 const { games, tablets, pcs, chosen, gameId, pcId, room, loaded, error } = board
 
 const filter = ref('all')
 const filters = [
     { key: 'all', label: 'Alles', test: () => true },
-    { key: 'playing', label: 'Spelen', test: (t) => t.online && t.game },
-    { key: 'free', label: 'Vrij', test: (t) => t.online && !t.game },
+    { key: 'playing', label: 'Spelen', test: (t) => t.online && t.game && !isOff(t) },
+    { key: 'free', label: 'Vrij', test: (t) => t.online && !t.game && !isOff(t) },
+    { key: 'off', label: 'Uit', test: (t) => t.online && isOff(t) },
     { key: 'attention', label: 'Aandacht', test: needsAttention },
 ]
 
 const gameOf = (t) => games.value.find((g) => g.id === t.game_id) ?? null
 const pcName = (id) => pcs.value.find((p) => p.id === id)?.name ?? ''
 
-/** Per game en pc bij elkaar, dan de vrije, dan wat niet bereikbaar is. */
+/** De tablets van het gekozen filter: "Alle kiezen" neemt wat je ziet. */
+const shown = computed(() => tablets.value.filter(filters.find((f) => f.key === filter.value).test))
+
+/** Per game en pc bij elkaar, dan de vrije, dan wie uit staat, dan wat niet bereikbaar is. */
 const groups = computed(() => {
-    const list = tablets.value.filter(filters.find((f) => f.key === filter.value).test)
+    const list = shown.value
     const playing = new Map()
-    for (const t of list.filter((x) => x.online && x.game)) {
+    for (const t of list.filter((x) => x.online && x.game && !isOff(x))) {
         const key = `${t.game_id ?? t.game}|${t.pc_id}`
         if (!playing.has(key)) playing.set(key, [])
         playing.get(key).push(t)
@@ -115,10 +121,12 @@ const groups = computed(() => {
             sub: `${countTablets(items.length)}, ${gameOf(first)?.orientation === 'portrait' ? 'staand' : 'liggend'}`,
         }
     })
-    const free = list.filter((t) => t.online && !t.game)
+    const free = list.filter((t) => t.online && !t.game && !isOff(t))
+    const off = list.filter((t) => t.online && isOff(t))
     const away = list.filter((t) => !t.online)
     if (free.length) out.push({ key: 'free', title: 'Vrij', sub: 'Op het wachtscherm, klaar voor een groep', tablets: free })
-    if (away.length) out.push({ key: 'away', title: 'Niet bereikbaar', sub: 'Uit, leeg of zonder wifi', tablets: away })
+    if (off.length) out.push({ key: 'off', title: 'Uit', sub: 'Het scherm is uit en de tablet slaapt', tablets: off })
+    if (away.length) out.push({ key: 'away', title: 'Niet bereikbaar', sub: 'Batterij leeg, uitgeschakeld of zonder wifi', tablets: away })
     return out
 })
 

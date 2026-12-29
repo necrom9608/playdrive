@@ -121,7 +121,7 @@ Route::prefix('api/frontdesk')->group(function () {
         Route::post('/floor/tablets/launch', [FloorController::class, 'launchTablets']);
         Route::post('/floor/tablets/display', [FloorController::class, 'displayTablets']);
         Route::post('/floor/tablets/commands', [FloorController::class, 'commandTablets']);
-        Route::post('/floor/tablets/close', [FloorController::class, 'closeTablets']);
+        Route::post('/floor/tablets/power', [FloorController::class, 'powerTablets']);
         Route::post('/floor/shutdown-pcs', [FloorController::class, 'shutdownPcs']);
 
         // Zaal sluiten: verplichte afsluit-checklist

@@ -15,7 +15,10 @@
         <p v-if="error" class="rounded-2xl border border-red-800 bg-red-950/40 px-4 py-3 text-sm text-red-300">{{ error }}</p>
 
         <div>
-          <h2 class="title">Tablets</h2>
+          <div class="mb-2 flex items-center justify-between gap-3">
+            <h2 class="title mb-0!">Tablets</h2>
+            <button v-if="tablets.length" type="button" class="min-h-11 px-2 text-sm font-semibold text-cyan-300" @click="chosen = all ? [] : tablets.map((t) => t.id)">{{ all ? 'Keuze wissen' : 'Alle kiezen' }}</button>
+          </div>
           <button type="button" class="main flex items-center justify-center gap-2" @click="scan">
             <CameraIcon class="h-5 w-5" />
             {{ chosen.length ? 'Nog een tablet scannen' : 'Sticker op de tablet scannen' }}
@@ -26,7 +29,7 @@
                 <span class="truncate">{{ t.name || `Tablet ${t.id}` }}</span>
                 <span v-if="t.battery !== null" class="ml-auto text-xs font-normal" :class="t.battery <= 20 && !t.charging ? 'text-amber-300' : 'text-slate-500'">{{ t.battery }}%</span>
               </span>
-              <span class="block truncate text-xs" :class="t.online && !t.game ? 'text-emerald-300' : 'text-slate-500'">{{ board.where(t) }}</span>
+              <span class="block truncate text-xs" :class="t.online && !t.game && !isOff(t) ? 'text-emerald-300' : 'text-slate-500'">{{ board.where(t) }}</span>
             </button>
           </div>
           <p v-if="board.loaded.value && !tablets.length" class="mt-3 text-sm text-slate-400">Er zijn nog geen tablets gekoppeld.</p>
@@ -83,6 +86,11 @@
             @set="light"
           />
           <p v-if="note" class="mt-3 text-xs text-amber-300">{{ note }}</p>
+          <div class="mt-5 grid grid-cols-2 gap-2">
+            <button type="button" class="side" :disabled="busy || board.targets.value.every((t) => t.off)" @click="power(false)">{{ chosen.length ? 'Uitzetten' : 'Alles uitzetten' }}</button>
+            <button type="button" class="side" :disabled="busy || !board.targets.value.some((t) => t.off)" @click="power(true)">{{ chosen.length ? 'Aanzetten' : 'Alles aanzetten' }}</button>
+          </div>
+          <p v-if="slow" class="mt-3 text-xs text-slate-400">{{ slow }}</p>
         </div>
       </div>
     </section>
@@ -106,7 +114,7 @@ import { apiFetch } from '../../../shared/services/api'
 import ScanQrModal from '../../../shared/components/scanners/ScanQrModal.vue'
 import GameArt from '../../../shared/components/tablets/GameArt.vue'
 import TabletSlider from '../../../shared/components/tablets/TabletSlider.vue'
-import { BRIGHTNESS_PRESETS, oldAppNote, useTabletBoard } from '../../../shared/composables/useTabletBoard'
+import { BRIGHTNESS_PRESETS, isOff, oldAppNote, slowNote, useTabletBoard } from '../../../shared/composables/useTabletBoard'
 
 const route = useRoute()
 const router = useRouter()
@@ -115,11 +123,14 @@ const board = useTabletBoard({
   load: () => apiFetch('/api/staff/tablets'),
   launch: (payload) => post('launch', payload),
   display: (payload) => post('display', payload),
+  power: (payload) => post('power', payload),
 })
 const { games, tablets, pcs, chosen, gameId, pcId, room, busy, error } = board
 const scanOpen = ref(false)
 const done = ref('')
 const note = computed(() => oldAppNote(board.targets.value))
+const slow = computed(() => slowNote(board.targets.value))
+const all = computed(() => chosen.value.length === tablets.value.length)
 
 function scan() {
   scanOpen.value = true
@@ -129,6 +140,13 @@ async function start(idle) {
   const what = idle ? 'Het wachtscherm' : board.game.value?.name
   const n = await board.launch({ idle })
   if (n) done.value = `${what} gaat open op ${n} tablet${n === 1 ? '' : 's'}`
+}
+
+async function power(on) {
+  const playing = board.targets.value.filter((t) => t.online && t.game).length
+  if (!on && playing && !window.confirm(`${playing === 1 ? 'Er speelt nog 1 tablet' : `Er spelen nog ${playing} tablets`}. Toch uitzetten?`)) return
+  const n = await board.power(on)
+  if (n !== null) done.value = `${n} tablet${n === 1 ? ' gaat' : 's gaan'} ${on ? 'aan' : 'uit'}`
 }
 
 async function light(brightness, undo) {
@@ -167,6 +185,17 @@ watch(() => route.params.id, fromRoute)
   font-weight: 600;
   color: rgb(2 6 23);
 }
+.side {
+  min-height: 2.75rem;
+  border-radius: 1rem;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  background: rgb(255 255 255 / 0.06);
+  padding: 0.625rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: white;
+}
+.side:disabled,
 .main:disabled {
   opacity: 0.4;
 }
