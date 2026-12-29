@@ -26,6 +26,18 @@
                     De geldigheid volgt het hoofdabonnement (#{{ member?.family_membership_id }}).
                 </div>
 
+                <!-- Naam -->
+                <div class="grid gap-5 md:grid-cols-2">
+                    <label class="space-y-2 text-sm text-slate-300">
+                        <span>Voornaam</span>
+                        <input v-model="form.first_name" type="text" maxlength="255" :class="fieldClass">
+                    </label>
+                    <label class="space-y-2 text-sm text-slate-300">
+                        <span>Achternaam</span>
+                        <input v-model="form.last_name" type="text" maxlength="255" :class="fieldClass">
+                    </label>
+                </div>
+
                 <!-- Type + actief -->
                 <div class="grid gap-5 md:grid-cols-2">
                     <label class="space-y-2 text-sm text-slate-300">
@@ -154,6 +166,8 @@ const fieldClass = 'w-full rounded-2xl border border-slate-700 bg-slate-950 px-4
 
 const form = reactive({
     id: null,
+    first_name: '',
+    last_name: '',
     membership_type: 'adult',
     is_active: true,
     membership_starts_at: '',
@@ -167,6 +181,8 @@ watch(() => props.open, (val) => {
     error.value = ''
     const m = props.member
     form.id                    = m?.id ?? null
+    form.first_name            = m?.first_name ?? ''
+    form.last_name             = m?.last_name ?? ''
     form.membership_type       = m?.membership_type ?? 'adult'
     form.is_active             = m?.is_active ?? true
     form.membership_starts_at  = m?.membership_starts_at ?? ''
@@ -177,6 +193,10 @@ watch(() => props.open, (val) => {
 
 async function submit() {
     error.value = ''
+    if (!form.first_name.trim() || !form.last_name.trim()) {
+        error.value = 'Vul een voornaam en een achternaam in.'
+        return
+    }
     saving.value = true
     try {
         await emit('submit', { ...form })

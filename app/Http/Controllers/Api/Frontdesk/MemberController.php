@@ -118,6 +118,8 @@ class MemberController extends Controller
         $actorId = $request->attributes->get('frontdesk_user')?->id;
 
         $data = $request->validate([
+            'first_name'           => ['sometimes', 'required', 'string', 'max:255'],
+            'last_name'            => ['sometimes', 'required', 'string', 'max:255'],
             'membership_type'      => ['sometimes', 'nullable', 'in:adult,student,family'],
             'rfid_uid'             => ['sometimes', 'nullable', 'string', 'max:100'],
             'membership_starts_at' => ['sometimes', 'nullable', 'date'],
@@ -173,6 +175,12 @@ class MemberController extends Controller
     private function saveMembershipUpdate(TenantMembership $tenantMembership, array $data, CurrentTenant $currentTenant, ?int $actorId): void
     {
         DB::transaction(function () use ($tenantMembership, $data, $currentTenant, $actorId) {
+            // De naam hoort bij het account; eerst bewaren, want syncCard() zet ze op het kaartlabel.
+            $name = array_intersect_key($data, array_flip(['first_name', 'last_name']));
+            if (! empty($name)) {
+                $tenantMembership->account?->update($name);
+            }
+
             $fill = [];
             if (array_key_exists('membership_type', $data))      $fill['membership_type']      = $data['membership_type'] ?? $tenantMembership->membership_type;
             if (array_key_exists('rfid_uid', $data))             $fill['rfid_uid']             = $data['rfid_uid'] ?: null;
