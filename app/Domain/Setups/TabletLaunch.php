@@ -17,7 +17,7 @@ use Illuminate\Validation\ValidationException;
  *   {device_id}  id van het toestel
  * Kies je bij een game met een kamer per pc (TubeGames) een pc, dan wordt de code bij die pc onthouden.
  * Elke tablet krijgt een set_url-opdracht (binnen ±5 s) en bewaart de pagina als start_url,
- * zodat hij er na een herstart of als hij offline was ook weer op staat.
+ * zodat hij er na een herstart of als hij offline was ook weer op staat. De schermstand van de game gaat mee.
  */
 final class TabletLaunch
 {
@@ -52,7 +52,7 @@ final class TabletLaunch
                 'tablet_game_id'   => $game?->id,
                 'tablet_played_at' => null,
             ])->save();
-            DeviceCommands::queue($device, 'set_url', ['url' => $url], $userId);
+            DeviceCommands::queue($device, 'set_url', ['url' => $url, 'orientation' => $device->tabletOrientation()], $userId);
             $out[] = ['device_id' => $device->id, 'name' => $device->name, 'seat' => $i + 1, 'url' => $url];
         }
 

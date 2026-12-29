@@ -20,7 +20,7 @@
                 @click="selectGame(g)"
             >
                 <span class="block font-semibold">{{ g.name }}</span>
-                <span class="block text-xs text-slate-500">{{ g.needs_room ? 'Met kamercode' : g.uses_seat ? 'Met stoelnummer' : 'Zelfde pagina' }}</span>
+                <span class="block text-xs text-slate-500">{{ g.needs_room ? 'Met kamercode' : g.uses_seat ? 'Met stoelnummer' : 'Zelfde pagina' }} · {{ g.orientation === 'portrait' ? 'staand' : 'liggend' }}</span>
             </button>
             <button
                 type="button"
@@ -129,6 +129,21 @@
                         <input v-model="form.default_room" type="text" maxlength="12" placeholder="Kamer" class="input font-mono uppercase">
                     </div>
                     <input v-model="form.url" type="text" maxlength="1000" placeholder="https://derby.playmix.be/controller?room={room}&seat={seat}" class="input w-full font-mono">
+                    <div class="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+                        <span class="mr-1">Tablet</span>
+                        <button
+                            v-for="o in ORIENTATIONS"
+                            :key="o.id"
+                            type="button"
+                            class="flex items-center gap-2 rounded-xl border px-3 py-2 transition"
+                            :class="form.orientation === o.id ? 'border-blue-500 bg-blue-500/15 text-white' : 'border-slate-700 bg-slate-950 hover:bg-slate-800'"
+                            :aria-pressed="form.orientation === o.id"
+                            @click="form.orientation = o.id"
+                        >
+                            <span class="rounded-sm border-2 border-current" :class="o.icon" />
+                            {{ o.label }}
+                        </button>
+                    </div>
                     <p class="text-xs text-slate-500">
                         In de url: <span class="font-mono">{room}</span> = kamercode, <span class="font-mono">{seat}</span> = stoelnummer 1, 2, 3 … (volgorde van de namen),
                         <span class="font-mono">{device}</span> = naam van de tablet.
@@ -171,7 +186,11 @@ const sending = ref(false)
 const error = ref('')
 const done = ref('')
 const manage = ref(false)
-const form = reactive({ id: null, name: '', url: '', default_room: '' })
+const ORIENTATIONS = [
+    { id: 'landscape', label: 'Liggend', icon: 'h-3 w-5' },
+    { id: 'portrait', label: 'Staand', icon: 'h-5 w-3' },
+]
+const form = reactive({ id: null, name: '', url: '', orientation: 'landscape', default_room: '' })
 
 const selected = computed(() => games.value.find((g) => g.id === selectedId.value) || null)
 const pc = computed(() => pcs.value.find((p) => p.id === pcId.value) || null)
@@ -283,18 +302,18 @@ async function launch(toIdle = false) {
 }
 
 function editGame(g) {
-    Object.assign(form, { id: g.id, name: g.name, url: g.url, default_room: g.default_room || '' })
+    Object.assign(form, { id: g.id, name: g.name, url: g.url, orientation: g.orientation || 'landscape', default_room: g.default_room || '' })
 }
 
 function resetForm() {
-    Object.assign(form, { id: null, name: '', url: '', default_room: '' })
+    Object.assign(form, { id: null, name: '', url: '', orientation: 'landscape', default_room: '' })
 }
 
 async function saveGame() {
     sending.value = true
     error.value = ''
     try {
-        const payload = { name: form.name.trim(), url: form.url.trim(), default_room: form.default_room.trim() || null }
+        const payload = { name: form.name.trim(), url: form.url.trim(), orientation: form.orientation, default_room: form.default_room.trim() || null }
         if (form.id) await updateTabletGame(form.id, payload)
         else await createTabletGame(payload)
         resetForm()

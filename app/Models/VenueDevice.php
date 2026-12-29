@@ -121,6 +121,7 @@ class VenueDevice extends Model
             return [
                 'start_url'     => $this->start_url,
                 'allowed_hosts' => self::tabletAllowedHosts($this->start_url),
+                'orientation'   => $this->tabletOrientation(),
             ];
         }
 
@@ -128,6 +129,18 @@ class VenueDevice extends Model
             'idle_minutes' => $this->device_group_id ? 0 : $this->idleMinutes(),
             'group_id'     => $this->device_group_id,
         ];
+    }
+
+    /** Schermstand bij de ingestelde pagina: die van de game (zie TabletGame), anders liggend. */
+    public function tabletOrientation(): string
+    {
+        if ($this->start_url === null) {
+            return 'landscape';
+        }
+        $games = TabletGame::query()->where('tenant_id', $this->tenant_id)->orderBy('sort')->get()
+            ->filter(fn (TabletGame $g) => $g->matches($this->start_url));
+
+        return ($games->firstWhere('id', $this->tablet_game_id) ?? $games->first())?->orientation ?? 'landscape';
     }
 
     /** Games die Playscope op dit toestel als geïnstalleerd meldde. */

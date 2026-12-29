@@ -9,12 +9,13 @@ use App\Models\VenueDevice;
 use App\Support\CurrentTenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /**
  * Games voor de Playscope-tablets en "alle tablets tegelijk" (Speelplekken → Toestellen → Tablets).
  *
  *   GET    /tablet-games            games + tablets + Playscope-pc's van de venue
- *   POST   /tablet-games            game toevoegen   { name, url, default_room }
+ *   POST   /tablet-games            game toevoegen   { name, url, orientation, default_room }
  *   PUT    /tablet-games/{id}       game wijzigen
  *   DELETE /tablet-games/{id}       game verwijderen
  *   POST   /tablet-games/launch     { game_id (null = wachtscherm), room, device_ids[], pc_id }
@@ -95,6 +96,7 @@ class TabletGameController extends Controller
         $data = $request->validate([
             'name'         => ['required', 'string', 'max:80'],
             'url'          => ['required', 'string', 'max:1000', 'regex:/^https?:\/\/\S+$/i'],
+            'orientation'  => ['sometimes', Rule::in(TabletGame::ORIENTATIONS)],
             'default_room' => ['nullable', 'string', 'max:12', 'regex:/^[A-Za-z0-9]*$/'],
         ], [
             'url.regex'          => 'Geef een volledige http(s)-url in, eventueel met {room}, {seat} of {device}.',

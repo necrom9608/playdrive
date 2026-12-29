@@ -47,6 +47,7 @@ class TabletGamesTest extends TestCase
             '2026_12_04_200000_create_tablet_games_table',
             '2026_12_29_100000_add_tubegames_to_tablet_games',
             '2026_12_29_200000_add_tablet_pc_to_venue_devices',
+            '2026_12_29_300000_add_orientation_to_tablet_games',
         ] as $file) {
             Artisan::call('migrate', ['--path' => "database/migrations/{$file}.php", '--force' => true]);
         }
@@ -180,6 +181,28 @@ class TabletGamesTest extends TestCase
         $this->travel(6)->minutes();
         $this->assertNull($this->beat(4));
         $this->assertSame('https://playdrive.be/iets', $this->beat(5));
+    }
+
+    public function test_schermstand_per_game(): void
+    {
+        $stand = fn (int $id) => $this->withToken("toestel{$id}")->postJson('/api/device/v1/heartbeat', ['app_version' => '1'])
+            ->assertOk()->json('settings.orientation');
+        $this->assertSame(['landscape', 'portrait'], array_column($this->getJson(self::API)->json('games'), 'orientation'));
+        $this->assertSame('landscape', $stand(4));       // wachtscherm
+
+        $this->start(['pc_id' => 1, 'room' => 'KWTR'])->assertOk();
+        $this->assertSame('portrait', $stand(4));
+        $this->assertSame('portrait', DB::table('venue_device_commands')->pluck('payload')->map(fn ($p) => json_decode($p)->orientation)->unique()->sole());
+
+        // Wijzigen geldt meteen, ook voor tablets die er al op staan (en vóór deze versie gestart zijn).
+        VenueDevice::whereKey(4)->update(['tablet_game_id' => null]);
+        $game = $this->tube();
+        $this->putJson(self::API . "/{$game->id}", ['name' => 'TubeGames', 'url' => $game->url, 'orientation' => 'schuin'])->assertStatus(422);
+        $this->putJson(self::API . "/{$game->id}", ['name' => 'TubeGames', 'url' => $game->url])->assertOk()->assertJsonPath('orientation', 'portrait');
+        $this->putJson(self::API . "/{$game->id}", ['name' => 'TubeGames', 'url' => $game->url, 'orientation' => 'landscape'])->assertOk();
+        $this->assertSame('landscape', $stand(4));
+
+        $this->postJson(self::API, ['name' => 'Nieuw', 'url' => 'https://nieuw.playmix.be'])->assertCreated()->assertJsonPath('orientation', 'landscape');
     }
 
     public function test_orbles_blijft_zoals_het_was(): void
