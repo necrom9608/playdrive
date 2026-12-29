@@ -46,6 +46,7 @@ class TabletGamesTest extends TestCase
             '2026_12_04_100000_add_tablet_fields_to_venue_devices_table',
             '2026_12_04_200000_create_tablet_games_table',
             '2026_12_29_100000_add_tubegames_to_tablet_games',
+            '2026_12_29_200000_add_tablet_pc_to_venue_devices',
         ] as $file) {
             Artisan::call('migrate', ['--path' => "database/migrations/{$file}.php", '--force' => true]);
         }
@@ -55,7 +56,8 @@ class TabletGamesTest extends TestCase
             VenueDevice::create(['id' => $id, 'tenant_id' => $tenant, 'type' => $type, 'name' => $name,
                 'token_hash' => VenueDevice::hashSecret("toestel{$id}"), 'is_active' => true]);
         }
-        $this->withSession(['backoffice_auth' => ['user_id' => 1, 'tenant_id' => 1]]);
+        $auth = ['user_id' => 1, 'tenant_id' => 1];
+        $this->withSession(['backoffice_auth' => $auth, 'frontdesk_auth' => $auth, 'staff_auth' => $auth]);
     }
 
     private function tube(int $tenant = 1): TabletGame
@@ -111,6 +113,73 @@ class TabletGamesTest extends TestCase
         $this->start(['pc_id' => 1, 'room' => ''])->assertStatus(422);
         $this->assertSame([], $this->tube()->rooms);
         $this->assertSame(0, DB::table('venue_device_commands')->count());
+    }
+
+    /** Heartbeat van een toestel; bij een tablet komt start_url terug. */
+    private function beat(int $id, ?string $game = null): ?string
+    {
+        return $this->withToken("toestel{$id}")->postJson('/api/device/v1/heartbeat', $id < 4
+            ? ['state' => ['status' => $game ? 'playing' : 'idle', 'game' => $game]] : ['app_version' => '1'])
+            ->assertOk()->json('settings.start_url');
+    }
+
+    public function test_frontdesk_en_staff_zien_en_starten_hetzelfde(): void
+    {
+        foreach (['/api/frontdesk/floor/tablets', '/api/staff/tablets'] as $i => $url) {
+            $res = $this->getJson($url)->assertOk();
+            $this->assertSame(['Tablet 2', 'Tablet 10'], array_column($res->json('tablets'), 'name'));
+            $this->assertSame(['Lounge', 'Zaal'], array_column($res->json('pcs'), 'name'));
+
+            $this->postJson("{$url}/launch", ['game_id' => $this->tube()->id, 'room' => 'KWTR', 'pc_id' => $i + 1, 'device_ids' => [5, 6]])
+                ->assertOk()->assertJsonCount(1, 'launched')
+                ->assertJsonPath('tablets.0.game', 'TubeGames')->assertJsonPath('tablets.0.pc_id', $i + 1)
+                ->assertJsonPath('tablets.1.game', null);
+        }
+        $this->assertNull(VenueDevice::find(6)->start_url);   // tablet van een andere zaak
+        $this->withSession(['frontdesk_auth' => null, 'staff_auth' => null]);
+        $this->getJson('/api/frontdesk/floor/tablets')->assertUnauthorized();
+        $this->getJson('/api/staff/tablets')->assertUnauthorized();
+    }
+
+    public function test_tablets_gaan_terug_als_het_spel_stopt(): void
+    {
+        $url = 'https://tubegames.playmix.be/KWTR?wait';
+        $this->beat(1, 'Portal 2');
+        $this->start(['pc_id' => 1, 'room' => 'KWTR']);
+        $this->assertSame($url, $this->beat(4));
+
+        $this->travel(1)->hours();                       // nog niet gestart, en eerst stopt een ander spel: wachten
+        $this->beat(1);
+        $this->assertSame($url, $this->beat(4));
+
+        $this->beat(1, 'TubeGames');
+        $this->travel(1)->minutes();
+        $this->beat(1, 'TubeGames');
+        $this->beat(1);                                  // gestopt, en meteen herstart
+        $this->assertSame($url, $this->beat(4));
+        $this->travel(10)->seconds();
+        $this->beat(1, 'TubeGames');
+        $this->travel(50)->seconds();
+        $this->assertSame($url, $this->beat(4));
+
+        $this->beat(1);                                  // gestopt
+        $this->assertSame($url, $this->beat(4));
+        $this->travel(31)->seconds();
+        $this->assertNull($this->beat(4));
+        $this->assertNull(VenueDevice::find(4)->tablet_pc_id);
+        $this->assertNull($this->beat(5));
+    }
+
+    public function test_pc_weg_of_andere_pagina(): void
+    {
+        $this->start(['pc_id' => 1, 'room' => 'KWTR']);
+        $this->beat(1, 'TubeGames');
+        $this->travel(5)->minutes();                     // netwerk van de pc hapert: de groep speelt verder
+        $this->assertNotNull($this->beat(4));
+        VenueDevice::find(5)->forceFill(['start_url' => 'https://playdrive.be/iets'])->save();
+        $this->travel(6)->minutes();
+        $this->assertNull($this->beat(4));
+        $this->assertSame('https://playdrive.be/iets', $this->beat(5));
     }
 
     public function test_orbles_blijft_zoals_het_was(): void

@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\Staff\ProfileController;
 use App\Http\Controllers\Api\Staff\RosterController;
 use App\Http\Controllers\Api\Staff\StaffDeviceController;
 use App\Http\Controllers\Api\Staff\StaffReservationInboxController;
+use App\Http\Controllers\Api\Staff\StaffTabletController;
 use App\Http\Controllers\Api\Staff\TaskController;
 use Illuminate\Support\Facades\Route;
 
@@ -36,6 +37,10 @@ Route::prefix('api/staff')->group(function () {
         Route::post('/reservation-inbox/{id}/confirm', [StaffReservationInboxController::class, 'confirm']);
         Route::post('/reservation-inbox/{id}/reject',  [StaffReservationInboxController::class, 'reject']);
         Route::delete('/reservation-inbox/{id}',       [StaffReservationInboxController::class, 'destroy']);
+
+        // Tablets op een game zetten (QR-sticker op de tablet scannen) — alle medewerkers
+        Route::get('/tablets', [StaffTabletController::class, 'index']);
+        Route::post('/tablets/launch', [StaffTabletController::class, 'launch']);
 
         // Toestellen koppelen (QR-code op Playscope/kiosk scannen) — enkel admins
         Route::get('/devices/setups', [StaffDeviceController::class, 'setups']);

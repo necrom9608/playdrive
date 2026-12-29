@@ -79,6 +79,7 @@
                 <button type="button" class="text-sky-400 hover:text-sky-300" @click="selectAll">Alles</button>
                 <button type="button" class="text-sky-400 hover:text-sky-300" @click="chosen = []">Geen</button>
                 <button type="button" class="text-sky-400 hover:text-sky-300" @click="selectOnline">Enkel online</button>
+                <button v-if="tablets.length" type="button" class="text-sky-400 hover:text-sky-300" title="Stickers voor de gekozen tablets (of alle)" @click="printStickers">QR-stickers printen</button>
             </span>
         </div>
         <div v-if="!tablets.length" class="mt-2 rounded-xl border border-slate-800 px-4 py-3 text-sm text-slate-500">
@@ -151,6 +152,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import ModalDialog from '../../../components/ModalDialog.vue'
+import { printTabletStickers } from '../utils/tabletStickers'
 import { createTabletGame, deleteTabletGame, fetchTabletGames, launchTablets, updateTabletGame } from '../services/setupApi'
 
 const props = defineProps({
@@ -224,6 +226,15 @@ function selectAll() {
 
 function selectOnline() {
     chosen.value = tablets.value.filter((t) => t.is_active && t.online).map((t) => t.id)
+}
+
+async function printStickers() {
+    const picked = tablets.value.filter((t) => chosen.value.includes(t.id))
+    try {
+        await printTabletStickers(picked.length ? picked : tablets.value)
+    } catch (e) {
+        error.value = e.message || 'Printen mislukt.'
+    }
 }
 
 async function load() {

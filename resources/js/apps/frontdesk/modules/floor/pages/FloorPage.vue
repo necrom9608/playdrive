@@ -19,6 +19,9 @@
                             {{ option.label }}
                         </button>
                     </div>
+                    <button v-if="floor.tablets.length" type="button" class="head-btn" title="Tablets op een spel zetten" @click="openTablets(null)">
+                        <DeviceTabletIcon class="h-5 w-5 text-sky-300" /> Tablets
+                    </button>
                     <button v-if="power.hasHubs" type="button" class="head-btn" :disabled="!power.canControl || power.sequenceRunning" :title="powerHint" @click="openSequence('open')">
                         <BoltIcon class="h-5 w-5 text-amber-300" /> Zaal openen
                     </button>
@@ -98,7 +101,10 @@
             :group="floor.selectedSetup.group_id ? floor.groupOf(floor.selectedSetup.group_id) : null"
             :now="serverNow"
             @close="floor.selectedSetupId = null"
+            @tablets="openTablets"
         />
+
+        <FloorTabletsDialog :open="tabletsOpen" :pc="tabletsPc" @close="tabletsOpen = false" />
 
         <PowerSequenceDialog
             :open="sequenceOpen"
@@ -140,12 +146,14 @@ import {
     ArrowPathIcon,
     BoltIcon,
     Cog6ToothIcon,
+    DeviceTabletIcon,
     PowerIcon,
     Squares2X2Icon,
 } from '@heroicons/vue/24/outline'
 import FloorGroupCard from '../components/FloorGroupCard.vue'
 import FloorSetupTile from '../components/FloorSetupTile.vue'
 import FloorSetupPanel from '../components/FloorSetupPanel.vue'
+import FloorTabletsDialog from '../components/FloorTabletsDialog.vue'
 import PowerSequenceDialog from '../components/PowerSequenceDialog.vue'
 import PowerHubsDialog from '../components/PowerHubsDialog.vue'
 import ClosingChecklistDialog from '../components/ClosingChecklistDialog.vue'
@@ -162,6 +170,8 @@ const sequenceOpen = ref(false)
 const sequenceMode = ref('open')
 const hubsOpen = ref(false)
 const checklistOpen = ref(false)
+const tabletsOpen = ref(false)
+const tabletsPc = ref(null)
 let clock = null
 
 const zoneOptions = computed(() => [
@@ -243,6 +253,11 @@ function startSequence() {
     } else {
         power.closeFloor(() => floor.shutdownAllPcs())
     }
+}
+
+function openTablets(pcId) {
+    tabletsPc.value = pcId
+    tabletsOpen.value = true
 }
 
 function refresh() {

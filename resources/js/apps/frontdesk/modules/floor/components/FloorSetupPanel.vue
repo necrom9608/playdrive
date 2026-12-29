@@ -70,6 +70,15 @@
                 </div>
             </section>
 
+            <!-- Tablets -->
+            <section v-if="device && floor.tablets.length">
+                <h3 class="section-title">Tablets</h3>
+                <p class="mb-2 text-sm text-slate-400">{{ tablets.length ? tablets.map(t => t.name || `Tablet ${t.id}`).join(', ') : 'Geen tablets bij deze pc.' }}</p>
+                <button type="button" class="btn" @click="$emit('tablets', device.id)">
+                    <DeviceTabletIcon class="h-5 w-5" /> {{ tablets.length ? 'Tablets wijzigen' : 'Tablets kiezen' }}
+                </button>
+            </section>
+
             <!-- Bediening -->
             <section>
                 <h3 class="section-title">Bediening</h3>
@@ -157,6 +166,7 @@ import {
     ArrowPathIcon,
     BoltIcon,
     ChatBubbleOvalLeftEllipsisIcon,
+    DeviceTabletIcon,
     MagnifyingGlassIcon,
     PlayIcon,
     PowerIcon,
@@ -175,7 +185,7 @@ const props = defineProps({
     group: { type: Object, default: null },
     now: { type: Number, required: true },
 })
-defineEmits(['close'])
+defineEmits(['close', 'tablets'])
 
 const floor = useFloorStore()
 const power = usePowerStore()
@@ -189,6 +199,7 @@ const pinAction = ref(null)
 const meta = computed(() => STATE_META[setupState(props.setup)])
 const device = computed(() => playscopeDevice(props.setup))
 const minutes = computed(() => minutesSince(props.setup.playing_since, props.now))
+const tablets = computed(() => floor.tablets.filter(t => t.pc_id && t.pc_id === device.value?.id))
 const plugs = computed(() => power.plugsForSetup(props.setup.id))
 const gamesState = computed(() => (device.value ? floor.games[device.value.id] : null))
 

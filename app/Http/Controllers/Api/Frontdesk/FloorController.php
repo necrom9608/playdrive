@@ -7,6 +7,7 @@ use App\Domain\Setups\DeviceAdminPin;
 use App\Domain\Setups\DeviceCommands;
 use App\Domain\Setups\DeviceRotation;
 use App\Domain\Setups\SetupTypes;
+use App\Domain\Setups\TabletBoard;
 use App\Http\Controllers\Controller;
 use App\Models\DeviceGroup;
 use App\Models\Game;
@@ -34,6 +35,8 @@ use Illuminate\Validation\Rule;
  *   POST /floor/setups/{id}/status           {status: active|maintenance}
  *   POST /floor/groups/{id}/switch           {game_id?}  hele groep wisselen (of de volgende)
  *   POST /floor/groups/{id}/pause            {paused}    rotatie vastzetten / hervatten
+ *   GET  /floor/tablets                      games, tablets en pc's om tablets op een game te zetten
+ *   POST /floor/tablets/launch               {game_id (null = wachtscherm), room, device_ids[], pc_id}
  *   POST /floor/shutdown-pcs                 alle online Playscope-pc's netjes uitzetten (zaal sluiten)
  */
 class FloorController extends Controller
@@ -109,6 +112,7 @@ class FloorController extends Controller
                 $this->lastPlayedBanner($lastPlayed->get($s->id), $gamesById, $gamesByName)
             ))->values(),
             'groups'        => $groups->map(fn (DeviceGroup $g) => $this->groupArray($g, $members))->values(),
+            'tablets'       => TabletBoard::tablets($tenantId),
             'admin_pin_set' => filled($currentTenant->tenant?->device_admin_pin),
             'server_time'   => now()->toIso8601String(),
         ]);
@@ -225,6 +229,21 @@ class FloorController extends Controller
         DeviceRotation::setPaused($deviceGroup, (bool) $data['paused']);
 
         return response()->json(DeviceRotation::payload($deviceGroup->fresh()));
+    }
+
+    public function tablets(CurrentTenant $currentTenant): JsonResponse
+    {
+        abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
+
+        return response()->json(TabletBoard::payload($currentTenant->id()));
+    }
+
+    public function launchTablets(Request $request, CurrentTenant $currentTenant): JsonResponse
+    {
+        abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
+        $launched = TabletBoard::launch($request, $currentTenant->id(), $this->userId($request));
+
+        return response()->json(['launched' => $launched, ...TabletBoard::payload($currentTenant->id())]);
     }
 
     /** Zaal sluiten, stap 1: alle online Playscope-pc's netjes laten afsluiten (daarna gaan de stekkers uit). */

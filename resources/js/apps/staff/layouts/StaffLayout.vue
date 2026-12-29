@@ -126,6 +126,7 @@ const currentPageTitle = computed(() => {
   if (route.path.startsWith('/tasks')) return 'Taken'
   if (route.path.startsWith('/settings')) return 'Settings'
   if (route.path.startsWith('/koppel')) return 'Toestel koppelen'
+  if (route.path.startsWith('/tablets')) return 'Tablets'
   return 'Staff'
 })
 

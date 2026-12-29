@@ -117,6 +117,8 @@ Route::prefix('api/frontdesk')->group(function () {
         Route::post('/floor/setups/{setup}/status', [FloorController::class, 'setStatus']);
         Route::post('/floor/groups/{deviceGroup}/switch', [FloorController::class, 'groupSwitch']);
         Route::post('/floor/groups/{deviceGroup}/pause', [FloorController::class, 'groupPause']);
+        Route::get('/floor/tablets', [FloorController::class, 'tablets']);
+        Route::post('/floor/tablets/launch', [FloorController::class, 'launchTablets']);
         Route::post('/floor/shutdown-pcs', [FloorController::class, 'shutdownPcs']);
 
         // Zaal sluiten: verplichte afsluit-checklist

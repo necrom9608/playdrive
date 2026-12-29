@@ -15,6 +15,21 @@
       @delete="store.deleteReservation($event)"
     />
 
+    <!-- Tablets op een spel zetten (QR-sticker op de tablet) -->
+    <RouterLink
+      to="/tablets"
+      class="flex items-center gap-4 rounded-[28px] border border-white/8 bg-slate-950/55 p-5 shadow-[0_18px_45px_rgba(2,6,23,0.28)] backdrop-blur-xl sm:p-6"
+    >
+      <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-cyan-400/10 text-cyan-200">
+        <DeviceTabletIcon class="h-6 w-6" />
+      </span>
+      <span class="min-w-0 flex-1">
+        <span class="block font-semibold text-white">Tablets</span>
+        <span class="block text-sm text-slate-400">Scan de sticker op een tablet en kies het spel</span>
+      </span>
+      <ChevronRightIcon class="h-5 w-5 text-slate-500" />
+    </RouterLink>
+
     <!-- Toestel koppelen (QR-code op Playscope/kiosk) — enkel voor admins -->
     <RouterLink
       v-if="auth.user?.is_admin"
@@ -60,7 +75,7 @@
 
 <script setup>
 import { onMounted } from 'vue'
-import { ChevronRightIcon, QrCodeIcon } from '@heroicons/vue/24/outline'
+import { ChevronRightIcon, DeviceTabletIcon, QrCodeIcon } from '@heroicons/vue/24/outline'
 import { useStaffDashboardStore } from '../stores/dashboardStore'
 import { useStaffAuthStore } from '../stores/authStore'
 import StaffDateCard from '../components/dashboard/StaffDateCard.vue'

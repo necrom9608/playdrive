@@ -26,6 +26,7 @@ export const useFloorStore = defineStore('frontdeskFloor', {
         error: '',
         setups: [],
         groups: [],
+        tablets: [],             // { id, name, online, battery, charging, pc_id, game }
         adminPinSet: false,
         clockOffset: 0,          // servertijd − lokale tijd (ms), voor aftellen
         selectedSetupId: null,
@@ -63,6 +64,7 @@ export const useFloorStore = defineStore('frontdeskFloor', {
                 const data = await fetchFloor()
                 this.setups = data.setups ?? []
                 this.groups = data.groups ?? []
+                this.tablets = data.tablets ?? []
                 this.adminPinSet = Boolean(data.admin_pin_set)
                 if (data.server_time) {
                     this.clockOffset = new Date(data.server_time).getTime() - Date.now()

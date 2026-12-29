@@ -46,7 +46,12 @@ final class TabletLaunch
         $out = [];
         foreach ($sorted as $i => $device) {
             $url = $game ? self::url($game->url, $room, $i + 1, $device) : null;
-            $device->forceFill(['start_url' => $url])->save();
+            $device->forceFill([
+                'start_url'        => $url,
+                'tablet_pc_id'     => $game ? $pc?->id : null,
+                'tablet_game_id'   => $game?->id,
+                'tablet_played_at' => null,
+            ])->save();
             DeviceCommands::queue($device, 'set_url', ['url' => $url], $userId);
             $out[] = ['device_id' => $device->id, 'name' => $device->name, 'seat' => $i + 1, 'url' => $url];
         }

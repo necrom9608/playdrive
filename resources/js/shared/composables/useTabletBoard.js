@@ -1,0 +1,154 @@
+import { computed, ref } from 'vue'
+
+/**
+ * Tablets op een game zetten: gedeeld door de frontdesk (Zaal) en de staff-app.
+ * API: App\Domain\Setups\TabletBoard.
+ *
+ * @param {{ load: () => Promise, launch: (payload) => Promise }} api
+ */
+export function useTabletBoard(api) {
+    const games = ref([])
+    const tablets = ref([])
+    const pcs = ref([])
+    const chosen = ref([])        // id's van de gekozen tablets
+    const gameId = ref(null)
+    const pcId = ref(null)
+    const room = ref('')
+    const loaded = ref(false)
+    const busy = ref(false)
+    const error = ref('')
+
+    const game = computed(() => games.value.find((g) => g.id === gameId.value) ?? null)
+    const pc = computed(() => pcs.value.find((p) => p.id === pcId.value) ?? null)
+    const count = computed(() => `${chosen.value.length} tablet${chosen.value.length === 1 ? '' : 's'}`)
+    const ready = computed(() => Boolean(game.value && chosen.value.length && (!game.value.needs_room || room.value.trim())))
+
+    function take(res) {
+        games.value = res.games ?? []
+        tablets.value = res.tablets ?? []
+        pcs.value = res.pcs ?? []
+        chosen.value = chosen.value.filter((id) => tablets.value.some((t) => t.id === id))
+    }
+
+    /** De kamer die bij de gekozen game en pc hoort. */
+    function fillRoom() {
+        const g = game.value
+        room.value = (g?.per_pc && pcId.value ? g.rooms?.[pcId.value] : g?.default_room) || ''
+    }
+
+    function selectGame(id) {
+        gameId.value = id
+        fillRoom()
+    }
+
+    /** Pc kiezen. Nog geen game gekozen? Dan die er speelt, of die er het laatst op stond. */
+    function selectPc(id) {
+        pcId.value = id
+        if (!gameId.value) {
+            const playing = plain(pc.value?.playing)
+            const match = games.value.find((g) => playing && (playing.includes(plain(g.name)) || plain(g.name).includes(playing)))
+                ?? games.value.find((g) => g.rooms?.[id])
+            gameId.value = match?.id ?? null
+        }
+        fillRoom()
+    }
+
+    function toggle(id) {
+        chosen.value = chosen.value.includes(id) ? chosen.value.filter((x) => x !== id) : [...chosen.value, id]
+    }
+
+    /**
+     * Gescande QR-code: de sticker op een tablet (…/staff/tablets/12), of de code op de tv met de kamer van het spel.
+     * @returns {'tablet'|'room'|null}
+     */
+    function scanned(text) {
+        const value = String(text || '').trim()
+        error.value = ''
+        const sticker = value.match(/\/staff\/tablets\/(\d+)/)
+        if (sticker) {
+            const id = Number(sticker[1])
+            if (!tablets.value.some((t) => t.id === id)) {
+                error.value = 'Deze tablet staat niet (meer) in PlayDrive.'
+                return null
+            }
+            if (!chosen.value.includes(id)) chosen.value = [...chosen.value, id]
+            return 'tablet'
+        }
+        for (const g of games.value.filter((x) => x.needs_room)) {
+            const code = roomIn(value, g.url)
+            if (!code) continue
+            gameId.value = g.id
+            room.value = code
+            const known = pcs.value.find((p) => g.rooms?.[p.id] === code)
+            if (known) pcId.value = known.id
+            return 'room'
+        }
+        error.value = 'Dit is geen sticker van een tablet en geen code van een spel.'
+        return null
+    }
+
+    async function run(task, fallback) {
+        busy.value = true
+        error.value = ''
+        try {
+            return await task()
+        } catch (e) {
+            error.value = e.message || fallback
+            return null
+        } finally {
+            busy.value = false
+        }
+    }
+
+    function load() {
+        return run(async () => {
+            take(await api.load())
+            loaded.value = true
+            return true
+        }, 'Tablets laden mislukt.')
+    }
+
+    /** @returns {Promise<number>} aantal tablets, 0 als het niet lukte */
+    async function launch({ idle = false } = {}) {
+        if (busy.value || !chosen.value.length || (!idle && !ready.value)) return 0
+        const g = idle ? null : game.value
+        const res = await run(() => api.launch({
+            game_id: g?.id ?? null,
+            room: g?.needs_room ? room.value.trim().toUpperCase() : null,
+            pc_id: g ? pcId.value : null,
+            device_ids: chosen.value,
+        }), 'Versturen mislukt.')
+        if (!res) return 0
+        take(res)
+        return res.launched?.length ?? 0
+    }
+
+    /** Waar staat deze tablet nu op? */
+    function where(t) {
+        if (!t.online) return 'offline'
+        if (!t.game) return 'vrij'
+        const at = pcs.value.find((p) => p.id === t.pc_id)?.name
+        return at ? `${t.game} · ${at}` : t.game
+    }
+
+    return { games, tablets, pcs, chosen, gameId, pcId, room, loaded, busy, error, game, pc, count, ready, load, launch, selectGame, selectPc, toggle, scanned, where }
+}
+
+function plain(name) {
+    return String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+/** Kamercode in een gescand adres, volgens het url-sjabloon van de game (https://…/{room}?wait). */
+function roomIn(text, template) {
+    try {
+        const url = new URL(text)
+        const model = new URL(template.replaceAll('{room}', 'ROOM').replace(/\{\w+\}/g, 'x'))
+        if (url.host !== model.host) return ''
+        const at = model.pathname.split('/').indexOf('ROOM')
+        const inQuery = [...model.searchParams].find(([, v]) => v === 'ROOM')?.[0]
+        const code = at > 0 ? url.pathname.split('/')[at] : inQuery ? url.searchParams.get(inQuery) : ''
+        return /^[A-Za-z0-9]{2,12}$/.test(code || '') ? code.toUpperCase() : ''
+    } catch {
+        return ''
+    }
+}

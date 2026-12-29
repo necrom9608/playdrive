@@ -27,6 +27,14 @@ export function switchGroup(groupId, gameId = null) {
 export function pauseGroup(groupId, paused) {
     return post(`/floor/groups/${groupId}/pause`, { paused })
 }
+// → { games, tablets, pcs }
+export function fetchFloorTablets() {
+    return apiFetch(url('/floor/tablets'))
+}
+// { game_id (null = wachtscherm), room, device_ids, pc_id } → { launched, games, tablets, pcs }
+export function launchFloorTablets(body) {
+    return post('/floor/tablets/launch', body)
+}
 export function shutdownPcs() {
     return post('/floor/shutdown-pcs')
 }

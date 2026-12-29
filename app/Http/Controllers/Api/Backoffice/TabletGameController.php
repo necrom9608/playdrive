@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers\Api\Backoffice;
 
-use App\Domain\Setups\TabletLaunch;
+use App\Domain\Setups\TabletBoard;
 use App\Http\Controllers\Controller;
 use App\Models\TabletGame;
 use App\Models\VenueDevice;
@@ -34,7 +34,7 @@ class TabletGameController extends Controller
                 ->get()
                 ->map(fn (VenueDevice $d) => $d->toPublicArray())
                 ->values(),
-            'pcs'     => $this->pcs($currentTenant)->orderBy('name')->get(['id', 'name']),
+            'pcs'     => TabletBoard::pcs($currentTenant->id())->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
@@ -71,47 +71,12 @@ class TabletGameController extends Controller
     {
         abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
 
-        $data = $request->validate([
-            'game_id'      => ['nullable', 'integer'],
-            'room'         => ['nullable', 'string', 'max:12', 'regex:/^[A-Za-z0-9]*$/'],
-            'pc_id'        => ['nullable', 'integer'],
-            'device_ids'   => ['required', 'array', 'min:1'],
-            'device_ids.*' => ['integer'],
-        ], [
-            'room.regex'          => 'De kamercode bestaat enkel uit letters en cijfers.',
-            'device_ids.required' => 'Kies minstens één tablet.',
-            'device_ids.min'      => 'Kies minstens één tablet.',
-        ]);
-
-        $game = null;
-        if (! empty($data['game_id'])) {
-            $game = TabletGame::where('tenant_id', $currentTenant->id())->findOrFail($data['game_id']);
-        }
-
-        $pc = empty($data['pc_id']) ? null : $this->pcs($currentTenant)->findOrFail($data['pc_id']);
-
-        $tablets = VenueDevice::query()
-            ->where('tenant_id', $currentTenant->id())
-            ->where('type', 'tablet')
-            ->where('is_active', true)
-            ->whereIn('id', $data['device_ids'])
-            ->get();
-        abort_if($tablets->isEmpty(), 422, 'Geen van de gekozen tablets is actief.');
-
-        $launched = TabletLaunch::launch($game, $data['room'] ?? null, $tablets, $request->user()?->id, $pc);
+        $launched = TabletBoard::launch($request, $currentTenant->id(), $request->user()?->id);
 
         return response()->json([
             'launched' => $launched,
             'games'    => $this->games($currentTenant),
         ]);
-    }
-
-    private function pcs(CurrentTenant $currentTenant)
-    {
-        return VenueDevice::query()
-            ->where('tenant_id', $currentTenant->id())
-            ->where('type', 'playscope')
-            ->where('is_active', true);
     }
 
     private function games(CurrentTenant $currentTenant)

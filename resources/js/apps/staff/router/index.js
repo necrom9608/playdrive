@@ -8,6 +8,7 @@ import RosterPage from '../pages/RosterPage.vue'
 import TasksPage from '../pages/TasksPage.vue'
 import SettingsPage from '../pages/SettingsPage.vue'
 import DevicePairPage from '../pages/DevicePairPage.vue'
+import TabletsPage from '../pages/TabletsPage.vue'
 
 export default createRouter({
   history: createWebHistory('/staff/'),
@@ -28,5 +29,7 @@ export default createRouter({
     { path: '/settings', name: 'staff.settings', component: SettingsPage },
     // Toestel koppelen; de QR-code op Playscope/kiosk wijst naar /staff/koppel/<code>
     { path: '/koppel/:code?', name: 'staff.pair', component: DevicePairPage },
+    // Tablets op een game zetten; de QR-sticker op een tablet wijst naar /staff/tablets/<id>
+    { path: '/tablets/:id(\\d+)?', name: 'staff.tablets', component: TabletsPage },
   ],
 })

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Device;
 
 use App\Domain\Setups\PlayscopeRelease;
 use App\Domain\Setups\SetupTypes;
+use App\Domain\Setups\TabletBoard;
 use App\Domain\Setups\TabletRelease;
 use App\Http\Controllers\Controller;
 use App\Models\Setup;
@@ -82,8 +83,16 @@ class DeviceController extends Controller
             $fill['telemetry'] = $data['telemetry'] ? array_intersect_key($data['telemetry'], array_flip(['battery', 'charging', 'wifi_rssi'])) : null;
         }
 
+        $before = $device->type === 'playscope' ? TabletBoard::playing($device) : null;
         if ($fill) {
             $device->forceFill($fill)->save();
+        }
+
+        // Tablets volgen de game op hun pc: stopt ze, dan gaan ze terug naar het wachtscherm.
+        if ($device->type === 'playscope') {
+            TabletBoard::pcReported($device, $before);
+        } elseif ($device->type === 'tablet') {
+            TabletBoard::settle($device);
         }
 
         $device->load('setup');
