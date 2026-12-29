@@ -33,12 +33,14 @@ final class DeviceCommands
         // Tablet. payload set_url: { url } (ook bewaard als start_url van het toestel)
         'set_url'     => 'Pagina instellen',
         'reload'      => 'Pagina herladen',
+        // payload: { brightness, idle_brightness, volume, set_volume? } — zie VenueDevice::tabletDisplay
+        'display'     => 'Helderheid en volume',
     ];
 
     /** Welke opdrachten elk type toestel begrijpt. */
     public const BY_TYPE = [
         'playscope' => ['stop_game', 'restart_app', 'update_now', 'message', 'kiosk_off', 'kiosk_on', 'reboot', 'shutdown', 'launch_game'],
-        'tablet'    => ['set_url', 'reload', 'message', 'restart_app', 'update_now', 'kiosk_off', 'kiosk_on', 'reboot'],
+        'tablet'    => ['set_url', 'reload', 'message', 'restart_app', 'update_now', 'kiosk_off', 'kiosk_on', 'reboot', 'display'],
     ];
 
     /** @return string[] */

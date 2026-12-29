@@ -36,7 +36,9 @@
           <div>
             <h2 class="title">Spel</h2>
             <div class="grid grid-cols-2 gap-2">
-              <button v-for="g in games" :key="g.id" type="button" class="pick font-semibold" :class="{ on: gameId === g.id }" @click="board.selectGame(g.id)">{{ g.name }}</button>
+              <button v-for="g in games" :key="g.id" type="button" class="game" :class="{ on: gameId === g.id }" :aria-pressed="gameId === g.id" @click="board.selectGame(g.id)">
+                <GameArt :game="g" class="h-24 w-full" />
+              </button>
             </div>
           </div>
 
@@ -71,6 +73,17 @@
             <button type="button" class="w-full rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-sm font-semibold text-white disabled:opacity-40" :disabled="busy" @click="start(true)">Naar wachtscherm</button>
           </div>
         </template>
+
+        <div v-if="tablets.length" class="border-t border-white/8 pt-5" style="--tablet-accent: rgb(34 211 238)">
+          <TabletSlider
+            :label="chosen.length ? `Helderheid van ${board.count.value}` : 'Helderheid van alle tablets'"
+            :min="5"
+            :values="board.targets.value.map((t) => t.brightness)"
+            :presets="BRIGHTNESS_PRESETS"
+            @set="light"
+          />
+          <p v-if="note" class="mt-3 text-xs text-amber-300">{{ note }}</p>
+        </div>
       </div>
     </section>
 
@@ -86,22 +99,27 @@
 <script setup>
 // Tablets op een game zetten. De QR-sticker op een tablet bevat <PlayDrive>/staff/tablets/<id>: met de gewone
 // camera opent hij meteen deze pagina met die tablet gekozen. API: /api/staff/tablets (StaffTabletController).
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { CameraIcon, CheckIcon } from '@heroicons/vue/24/outline'
 import { apiFetch } from '../../../shared/services/api'
 import ScanQrModal from '../../../shared/components/scanners/ScanQrModal.vue'
-import { useTabletBoard } from '../../../shared/composables/useTabletBoard'
+import GameArt from '../../../shared/components/tablets/GameArt.vue'
+import TabletSlider from '../../../shared/components/tablets/TabletSlider.vue'
+import { BRIGHTNESS_PRESETS, oldAppNote, useTabletBoard } from '../../../shared/composables/useTabletBoard'
 
 const route = useRoute()
 const router = useRouter()
+const post = (path, payload) => apiFetch(`/api/staff/tablets/${path}`, { method: 'POST', body: JSON.stringify(payload) })
 const board = useTabletBoard({
   load: () => apiFetch('/api/staff/tablets'),
-  launch: (payload) => apiFetch('/api/staff/tablets/launch', { method: 'POST', body: JSON.stringify(payload) }),
+  launch: (payload) => post('launch', payload),
+  display: (payload) => post('display', payload),
 })
 const { games, tablets, pcs, chosen, gameId, pcId, room, busy, error } = board
 const scanOpen = ref(false)
 const done = ref('')
+const note = computed(() => oldAppNote(board.targets.value))
 
 function scan() {
   scanOpen.value = true
@@ -111,6 +129,10 @@ async function start(idle) {
   const what = idle ? 'Het wachtscherm' : board.game.value?.name
   const n = await board.launch({ idle })
   if (n) done.value = `${what} gaat open op ${n} tablet${n === 1 ? '' : 's'}`
+}
+
+async function light(brightness, undo) {
+  if (!await board.display({ brightness })) undo()
 }
 
 function reset() {
@@ -158,6 +180,14 @@ watch(() => route.params.id, fromRoute)
   text-align: left;
   font-size: 0.875rem;
   color: white;
+}
+.game {
+  overflow: hidden;
+  border-radius: 1rem;
+  border: 2px solid rgb(255 255 255 / 0.1);
+}
+.game.on {
+  border-color: rgb(34 211 238);
 }
 .pick.on {
   border-color: rgb(34 211 238 / 0.6);

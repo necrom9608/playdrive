@@ -14,6 +14,9 @@ use Illuminate\Support\Collection;
  * Terugsturen: de pc meldt bij elke heartbeat wat er speelt (meteen bij een wijziging) → pcReported() houdt bij
  * wanneer de game van de tablet laatst liep. De tablet vraagt elke minuut zijn instellingen → settle() zet hem
  * op het wachtscherm als dat lang genoeg geleden is. Zolang de game nog niet gestart is, blijft hij wachten.
+ *
+ * Helderheid en volume: display() bewaart ze bij het toestel (een tablet die offline is krijgt ze later met zijn
+ * heartbeat) en stuurt ze ook als opdracht, zodat het scherm binnen enkele seconden volgt.
  */
 final class TabletBoard
 {
@@ -42,25 +45,130 @@ final class TabletBoard
     public static function tablets(int $tenantId): Collection
     {
         $games = self::games($tenantId);
+        $updates = [];
 
+        return self::pick($tenantId)
+            ->sortBy(fn (VenueDevice $d) => mb_strtolower((string) $d->name), SORT_NATURAL)
+            ->map(function (VenueDevice $d) use ($games, &$updates) {
+                $game = $d->start_url === null ? null : ($games->firstWhere('id', $d->tablet_game_id)
+                    ?? $games->first(fn (TabletGame $g) => self::host($g->url) === self::host($d->start_url)));
+                $display = $d->tabletDisplay();
+                $version = (string) $d->app_version;
+
+                return [
+                    'id'       => $d->id,
+                    'name'     => $d->name,
+                    'online'   => $d->isOnline(),
+                    'last_seen_at' => $d->last_seen_at?->toIso8601String(),
+                    'battery'  => $d->telemetry['battery'] ?? null,
+                    'charging' => (bool) ($d->telemetry['charging'] ?? false),
+                    'wifi_rssi' => $d->telemetry['wifi_rssi'] ?? null,
+                    'pc_id'    => $d->tablet_pc_id,
+                    // null = wachtscherm
+                    'game'     => $d->start_url === null ? null : ($game?->name ?? 'Andere pagina'),
+                    'game_id'  => $game?->id,
+                    'app_version' => $d->app_version,
+                    'update'   => ($updates[$version] ??= TabletRelease::updateFor($version)['version'] ?? false) ?: null,
+                    // Een oudere app kent helderheid en volume niet: die volgt pas na zijn update.
+                    'has_display' => $d->tabletHasDisplay(),
+                    'brightness'  => $display['brightness'] ?? $d->telemetry['brightness'] ?? null,
+                    'idle_brightness' => $display['idle_brightness'],
+                    'auto_dim' => (bool) $d->tablet_auto_dim,
+                    'volume'   => self::volume($d),
+                ];
+            })
+            ->values();
+    }
+
+    /** Volume om te tonen: wat er gevraagd is tot de tablet volgde, daarna wat hij zelf meldt (volumeknoppen). */
+    private static function volume(VenueDevice $d): ?int
+    {
+        $real = $d->telemetry['volume'] ?? null;
+        $asked = $d->tablet_volume;
+        // Android kent maar 15 stappen: 70 % gevraagd is 73 % gemeld.
+        $changedOnTablet = ($d->telemetry['volume_set'] ?? null) === $asked && abs($real - $asked) > 4;
+
+        return $asked === null || $changedOnTablet ? $real : $asked;
+    }
+
+    /**
+     * Helderheid, volume en vanzelf dimmen: { device_ids[] (leeg = alle tablets), brightness?, volume?, auto_dim? }.
+     */
+    public static function display(Request $request, int $tenantId, ?int $userId = null): void
+    {
+        $data = $request->validate([
+            'device_ids'   => ['nullable', 'array'],
+            'device_ids.*' => ['integer'],
+            'brightness'   => ['required_without_all:volume,auto_dim', 'integer', 'min:5', 'max:100'],
+            'volume'       => ['integer', 'min:0', 'max:100'],
+            'auto_dim'     => ['boolean'],
+        ], ['brightness.required_without_all' => 'Kies een helderheid of een volume.']);
+
+        $fill = [];
+        if (isset($data['brightness'])) {
+            $fill += ['tablet_brightness' => (int) $data['brightness'], 'tablet_closed_at' => null];
+        }
+        if (isset($data['volume'])) {
+            $fill['tablet_volume'] = (int) $data['volume'];
+        }
+        if (isset($data['auto_dim'])) {
+            $fill['tablet_auto_dim'] = (bool) $data['auto_dim'];
+        }
+
+        foreach (self::pick($tenantId, $data['device_ids'] ?? []) as $tablet) {
+            $tablet->forceFill($fill)->save();
+            self::sendDisplay($tablet, $userId, isset($data['volume']) ? ['set_volume' => true] : []);
+        }
+    }
+
+    /**
+     * Opdracht voor de gekozen tablets die bereikbaar zijn: message, reload, reboot, of identify (naam op het scherm).
+     *
+     * @return int aantal tablets
+     */
+    public static function command(int $tenantId, array $deviceIds, string $command, ?array $payload = null, ?int $userId = null): int
+    {
+        $tablets = $deviceIds ? self::pick($tenantId, $deviceIds)->filter(fn (VenueDevice $d) => $d->isOnline()) : collect();
+        abort_if($tablets->isEmpty(), 422, 'Geen van de gekozen tablets is nu bereikbaar.');
+
+        foreach ($tablets as $tablet) {
+            // De naam tonen is een gewoon bericht: dat kent ook een tablet met een oudere app.
+            $command === 'identify'
+                ? DeviceCommands::queue($tablet, 'message', ['text' => $tablet->name ?: "Tablet {$tablet->id}", 'seconds' => 15], $userId)
+                : DeviceCommands::queue($tablet, $command, $payload, $userId);
+        }
+
+        return $tablets->count();
+    }
+
+    /** Zaal sluiten: alle tablets naar het wachtscherm en bijna donker, tot er weer iemand speelt. */
+    public static function close(int $tenantId, ?int $userId = null): int
+    {
+        $tablets = self::pick($tenantId);
+        $tablets->each(fn (VenueDevice $d) => $d->forceFill(['tablet_closed_at' => now()]));
+        TabletLaunch::launch(null, null, $tablets, $userId);
+        $tablets->each(fn (VenueDevice $d) => self::sendDisplay($d, $userId));
+
+        return $tablets->count();
+    }
+
+    /** set_volume: iemand koos het volume net, dus het wint van de volumeknoppen op de tablet. */
+    private static function sendDisplay(VenueDevice $tablet, ?int $userId, array $extra = []): void
+    {
+        if ($tablet->isOnline() && $tablet->tabletHasDisplay()) {
+            DeviceCommands::queue($tablet, 'display', $tablet->tabletDisplay() + $extra, $userId);
+        }
+    }
+
+    /** Actieve tablets van de zaak; zonder id's allemaal. */
+    private static function pick(int $tenantId, array $ids = []): Collection
+    {
         return VenueDevice::query()
             ->where('tenant_id', $tenantId)
             ->where('type', 'tablet')
             ->where('is_active', true)
-            ->get()
-            ->sortBy(fn (VenueDevice $d) => mb_strtolower((string) $d->name), SORT_NATURAL)
-            ->map(fn (VenueDevice $d) => [
-                'id'       => $d->id,
-                'name'     => $d->name,
-                'online'   => $d->isOnline(),
-                'battery'  => $d->telemetry['battery'] ?? null,
-                'charging' => (bool) ($d->telemetry['charging'] ?? false),
-                'pc_id'    => $d->tablet_pc_id,
-                // null = wachtscherm
-                'game'     => $d->start_url === null ? null : (($games->firstWhere('id', $d->tablet_game_id)
-                    ?? $games->first(fn (TabletGame $g) => self::host($g->url) === self::host($d->start_url)))?->name ?? 'Andere pagina'),
-            ])
-            ->values();
+            ->when($ids, fn ($q) => $q->whereIn('id', $ids))
+            ->get();
     }
 
     /**
@@ -85,12 +193,7 @@ final class TabletBoard
         $game = empty($data['game_id']) ? null : TabletGame::where('tenant_id', $tenantId)->findOrFail($data['game_id']);
         $pc = empty($data['pc_id']) ? null : self::pcs($tenantId)->findOrFail($data['pc_id']);
 
-        $tablets = VenueDevice::query()
-            ->where('tenant_id', $tenantId)
-            ->where('type', 'tablet')
-            ->where('is_active', true)
-            ->whereIn('id', $data['device_ids'])
-            ->get();
+        $tablets = self::pick($tenantId, $data['device_ids']);
         abort_if($tablets->isEmpty(), 422, 'Geen van de gekozen tablets is actief.');
 
         return TabletLaunch::launch($game, $data['room'] ?? null, $tablets, $userId, $pc);

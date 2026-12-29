@@ -37,6 +37,9 @@ use Illuminate\Validation\Rule;
  *   POST /floor/groups/{id}/pause            {paused}    rotatie vastzetten / hervatten
  *   GET  /floor/tablets                      games, tablets en pc's om tablets op een game te zetten
  *   POST /floor/tablets/launch               {game_id (null = wachtscherm), room, device_ids[], pc_id}
+ *   POST /floor/tablets/display              {device_ids[] (leeg = alle), brightness, volume, auto_dim}
+ *   POST /floor/tablets/commands             {device_ids[], command: identify|message|reload|reboot, payload?, pin?}
+ *   POST /floor/tablets/close                zaal sluiten: alle tablets naar het wachtscherm en dimmen
  *   POST /floor/shutdown-pcs                 alle online Playscope-pc's netjes uitzetten (zaal sluiten)
  */
 class FloorController extends Controller
@@ -46,6 +49,9 @@ class FloorController extends Controller
 
     /** Deze vragen de beheerpincode (als die ingesteld is). */
     private const PIN_COMMANDS = ['reboot', 'shutdown'];
+
+    /** Opdrachten voor de gekozen tablets (tab Tablets). */
+    private const TABLET_COMMANDS = ['identify', 'message', 'reload', 'reboot'];
 
     public function index(CurrentTenant $currentTenant): JsonResponse
     {
@@ -235,7 +241,7 @@ class FloorController extends Controller
     {
         abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
 
-        return response()->json(TabletBoard::payload($currentTenant->id()));
+        return response()->json($this->tabletPayload($currentTenant));
     }
 
     public function launchTablets(Request $request, CurrentTenant $currentTenant): JsonResponse
@@ -243,7 +249,54 @@ class FloorController extends Controller
         abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
         $launched = TabletBoard::launch($request, $currentTenant->id(), $this->userId($request));
 
-        return response()->json(['launched' => $launched, ...TabletBoard::payload($currentTenant->id())]);
+        return response()->json(['launched' => $launched, ...$this->tabletPayload($currentTenant)]);
+    }
+
+    public function displayTablets(Request $request, CurrentTenant $currentTenant): JsonResponse
+    {
+        abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
+        TabletBoard::display($request, $currentTenant->id(), $this->userId($request));
+
+        return response()->json($this->tabletPayload($currentTenant));
+    }
+
+    public function commandTablets(Request $request, CurrentTenant $currentTenant): JsonResponse
+    {
+        abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
+
+        $data = $request->validate([
+            'device_ids'      => ['required', 'array', 'min:1'],
+            'device_ids.*'    => ['integer'],
+            'command'         => ['required', 'string', Rule::in(self::TABLET_COMMANDS)],
+            'payload'         => ['nullable', 'array'],
+            'payload.text'    => ['required_if:command,message', 'nullable', 'string', 'max:200'],
+            'payload.seconds' => ['nullable', 'integer', 'min:5', 'max:600'],
+            'pin'             => ['nullable', 'string', 'max:8'],
+        ], [
+            'device_ids.required'      => 'Kies minstens één tablet.',
+            'payload.text.required_if' => 'Geef een bericht in.',
+        ]);
+        if (in_array($data['command'], self::PIN_COMMANDS, true)) {
+            $this->checkPin($currentTenant, $data['pin'] ?? null);
+        }
+
+        return response()->json(['count' => TabletBoard::command(
+            $currentTenant->id(),
+            $data['device_ids'],
+            $data['command'],
+            $data['command'] === 'message'
+                ? ['text' => trim($data['payload']['text']), 'seconds' => (int) ($data['payload']['seconds'] ?? 15)]
+                : null,
+            $this->userId($request),
+        )], 201);
+    }
+
+    /** Zaal sluiten: ook de tablets. */
+    public function closeTablets(Request $request, CurrentTenant $currentTenant): JsonResponse
+    {
+        abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
+
+        return response()->json(['count' => TabletBoard::close($currentTenant->id(), $this->userId($request))]);
     }
 
     /** Zaal sluiten, stap 1: alle online Playscope-pc's netjes laten afsluiten (daarna gaan de stekkers uit). */
@@ -270,6 +323,12 @@ class FloorController extends Controller
     }
 
     // ---------------------------------------------------------------- hulpjes
+
+    private function tabletPayload(CurrentTenant $currentTenant): array
+    {
+        return TabletBoard::payload($currentTenant->id())
+            + ['admin_pin_set' => filled($currentTenant->tenant?->device_admin_pin)];
+    }
 
     /** Banner van de laatst gespeelde game, met de naam erbij ("Laatst: …" op de tegel). */
     private function lastPlayedBanner(?VenueDeviceGameSession $session, Collection $gamesById, Collection $gamesByName): ?array

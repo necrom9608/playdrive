@@ -70,6 +70,11 @@ Route::get('/media/banners/{kind}/{id}', [\App\Http\Controllers\Website\BannerMe
     ->whereIn('kind', ['game', 'setup'])
     ->whereNumber('id')
     ->middleware('throttle:venue-banners');
+// Logo en achtergrond van een tabletgame (Frontdesk → Tablets, staff-app)
+Route::get('/media/tablet-games/{id}/{slot}', [\App\Http\Controllers\Website\BannerMediaController::class, 'tabletGame'])
+    ->whereNumber('id')
+    ->whereIn('slot', ['logo', 'background'])
+    ->middleware('throttle:venue-banners');
 
 // Afmeldlink uit de mail "je #1 is overgenomen" (ondertekende URL, geen login nodig) — vóór de website catch-all
 Route::get('/arcade/meldingen-uit/{account}', function (\App\Models\Account $account) {

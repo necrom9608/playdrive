@@ -67,6 +67,15 @@ export function updateTabletGame(id, payload) {
 export function deleteTabletGame(id) {
     return apiFetch(`${BASE}/tablet-games/${id}`, { method: 'DELETE' })
 }
+/** Beeld van een tabletgame: slot = logo | background → de game */
+export function uploadTabletGameArt(id, slot, file) {
+    const body = new FormData()
+    body.append('file', file)
+    return apiFetch(`${BASE}/tablet-games/${id}/artwork/${slot}`, { method: 'POST', body })
+}
+export function deleteTabletGameArt(id, slot) {
+    return apiFetch(`${BASE}/tablet-games/${id}/artwork/${slot}`, { method: 'DELETE' })
+}
 /** { game_id (null = wachtscherm), room, device_ids, pc_id } → { launched: [{device_id, name, seat, url}], games } */
 export function launchTablets(payload) {
     return apiFetch(`${BASE}/tablet-games/launch`, { method: 'POST', body: JSON.stringify(payload) })

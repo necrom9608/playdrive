@@ -116,14 +116,26 @@
                 {{ manage ? 'Games beheren sluiten' : 'Games beheren' }}
             </button>
             <div v-if="manage" class="mt-3 space-y-3">
-                <div v-for="g in games" :key="g.id" class="flex items-center gap-3 rounded-xl border border-slate-800 px-3 py-2 text-sm">
+                <div v-for="g in games" :key="g.id" class="flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 px-3 py-2 text-sm">
+                    <GameArt :game="g" class="h-14 w-28 shrink-0 rounded-lg" />
                     <div class="min-w-0 flex-1">
                         <div class="font-semibold text-slate-200">{{ g.name }}<span v-if="g.default_room" class="ml-2 font-mono text-xs text-slate-500">{{ g.default_room }}</span></div>
                         <div class="truncate font-mono text-xs text-slate-500">{{ g.url }}</div>
                     </div>
                     <button type="button" class="text-xs text-sky-400 hover:text-sky-300" @click="editGame(g)">Wijzigen</button>
                     <button type="button" class="text-xs text-rose-400 hover:text-rose-300" @click="removeGame(g)">Verwijderen</button>
+                    <!-- Beeld voor de tegels in de frontdesk en de staff-app -->
+                    <div class="flex w-full flex-wrap gap-x-5 gap-y-1 text-xs">
+                        <span v-for="a in ART" :key="a.slot" class="inline-flex items-center gap-2">
+                            <label class="cursor-pointer text-sky-400 focus-within:underline hover:text-sky-300">
+                                {{ g[a.key] ? `${a.label} vervangen` : `${a.label} opladen` }}
+                                <input type="file" accept="image/png,image/webp,image/jpeg,image/gif" class="sr-only" :disabled="sending" @change="uploadArt(g, a.slot, $event)">
+                            </label>
+                            <button v-if="g[a.key]" type="button" class="text-slate-500 hover:text-rose-300" :aria-label="`${a.label} van ${g.name} wissen`" :disabled="sending" @click="removeArt(g, a.slot)">wissen</button>
+                        </span>
+                    </div>
                 </div>
+                <p class="text-xs text-slate-500">Een logo zonder achtergrond (png of webp) staat het mooist. Zonder logo tonen de frontdesk en de staff-app de naam in grote letters.</p>
 
                 <div class="space-y-2 rounded-xl border border-slate-800 p-3">
                     <span class="block text-sm font-medium text-slate-300">{{ form.id ? 'Game wijzigen' : 'Game toevoegen' }}</span>
@@ -170,8 +182,9 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import ModalDialog from '../../../components/ModalDialog.vue'
+import GameArt from '../../../../../shared/components/tablets/GameArt.vue'
 import { printTabletStickers } from '../utils/tabletStickers'
-import { createTabletGame, deleteTabletGame, fetchTabletGames, launchTablets, updateTabletGame } from '../services/setupApi'
+import { createTabletGame, deleteTabletGame, deleteTabletGameArt, fetchTabletGames, launchTablets, updateTabletGame, uploadTabletGameArt } from '../services/setupApi'
 
 const props = defineProps({
     open: { type: Boolean, default: false },
@@ -192,6 +205,10 @@ const manage = ref(false)
 const ORIENTATIONS = [
     { id: 'landscape', label: 'Liggend', icon: 'h-3 w-5' },
     { id: 'portrait', label: 'Staand', icon: 'h-5 w-3' },
+]
+const ART = [
+    { slot: 'logo', key: 'logo_url', label: 'Logo' },
+    { slot: 'background', key: 'background_url', label: 'Achtergrond' },
 ]
 const form = reactive({ id: null, name: '', url: '', orientation: 'landscape', default_room: '' })
 
@@ -326,6 +343,29 @@ async function saveGame() {
     } finally {
         sending.value = false
     }
+}
+
+async function changeArt(task) {
+    sending.value = true
+    error.value = ''
+    try {
+        const saved = await task()
+        games.value = games.value.map((g) => (g.id === saved.id ? saved : g))
+    } catch (e) {
+        error.value = e.message || 'Bewaren mislukt.'
+    } finally {
+        sending.value = false
+    }
+}
+
+function uploadArt(g, slot, event) {
+    const file = event.target.files[0]
+    event.target.value = ''
+    if (file) changeArt(() => uploadTabletGameArt(g.id, slot, file))
+}
+
+function removeArt(g, slot) {
+    changeArt(() => deleteTabletGameArt(g.id, slot))
 }
 
 async function removeGame(g) {

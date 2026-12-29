@@ -64,7 +64,7 @@ class GameArtwork
         'adb.arcadeitalia.net',
     ];
 
-    private const MIME_EXT = [
+    public const MIME_EXT = [
         'image/jpeg' => 'jpg',
         'image/png'  => 'png',
         'image/webp' => 'webp',

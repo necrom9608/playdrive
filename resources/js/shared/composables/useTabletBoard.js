@@ -1,10 +1,10 @@
 import { computed, ref } from 'vue'
 
 /**
- * Tablets op een game zetten: gedeeld door de frontdesk (Zaal) en de staff-app.
+ * Tablets bedienen: gedeeld door de frontdesk (Tablets) en de staff-app.
  * API: App\Domain\Setups\TabletBoard.
  *
- * @param {{ load: () => Promise, launch: (payload) => Promise }} api
+ * @param {{ load: () => Promise, launch: (payload) => Promise, display: (payload) => Promise }} api
  */
 export function useTabletBoard(api) {
     const games = ref([])
@@ -128,6 +128,17 @@ export function useTabletBoard(api) {
         return res.launched?.length ?? 0
     }
 
+    /** Tablets waar helderheid en volume voor gelden: de gekozen, of allemaal. */
+    const targets = computed(() => (chosen.value.length ? tablets.value.filter((t) => chosen.value.includes(t.id)) : tablets.value))
+    const free = computed(() => tablets.value.filter((t) => t.online && !t.game))
+
+    /** { brightness } | { volume } | { auto_dim } voor de gekozen tablets, of allemaal. @returns {Promise<boolean>} */
+    async function display(values) {
+        const res = await run(() => api.display({ device_ids: chosen.value, ...values }), 'Versturen mislukt.')
+        if (res) take(res)
+        return Boolean(res)
+    }
+
     /** Waar staat deze tablet nu op? */
     function where(t) {
         if (!t.online) return 'offline'
@@ -136,7 +147,37 @@ export function useTabletBoard(api) {
         return at ? `${t.game} · ${at}` : t.game
     }
 
-    return { games, tablets, pcs, chosen, gameId, pcId, room, roomHint, loaded, busy, error, game, pc, count, ready, load, launch, selectGame, selectPc, toggle, scanned, where }
+    return { games, tablets, pcs, chosen, gameId, pcId, room, roomHint, loaded, busy, error, game, pc, count, ready, targets, free, take, load, launch, display, selectGame, selectPc, toggle, scanned, where }
+}
+
+/** Batterij bijna leeg en niet aan de lader? */
+export function lowBattery(t) {
+    return t.online && t.battery !== null && t.battery <= 20 && !t.charging
+}
+
+export function needsAttention(t) {
+    return !t.online || lowBattery(t)
+}
+
+/** Hoe helder staat het scherm nu, in procent? Op het wachtscherm kan het gedimd zijn. */
+export function screenLevel(t) {
+    return (!t.game && t.idle_brightness) || t.brightness
+}
+
+export const BRIGHTNESS_PRESETS = [
+    { value: 20, label: 'Gedimd' },
+    { value: 60, label: 'Normaal' },
+    { value: 100, label: 'Vol' },
+]
+
+/** Melding onder de regelaar voor tablets die nog geen helderheid en volume kennen, of ''. */
+export function oldAppNote(tablets) {
+    const old = tablets.filter((t) => !t.has_display)
+    if (!old.length) return ''
+    if (old.length === 1) return `${old[0].name || `Tablet ${old[0].id}`} heeft nog de oude app en volgt pas na zijn update.`
+    return old.length === tablets.length
+        ? 'Deze tablets hebben nog de oude app. Ze volgen na hun update.'
+        : `${old.length} tablets hebben nog de oude app en volgen pas na hun update.`
 }
 
 function plain(name) {

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import {
+    closeFloorTablets,
     fetchCommand,
     fetchDeviceGames,
     fetchFloor,
@@ -192,6 +193,17 @@ export const useFloorStore = defineStore('frontdeskFloor', {
                 await this.fetch({ silent: true })
             } catch (e) {
                 this.toast(e.message || 'Mislukt.', 'error')
+            }
+        },
+
+        /** Zaal sluiten: alle tablets naar het wachtscherm en dimmen. Houdt het sluiten zelf nooit tegen. */
+        async closeTablets() {
+            if (!this.tablets.length) return
+            try {
+                await closeFloorTablets()
+                this.fetch({ silent: true })
+            } catch {
+                this.toast('De tablets konden niet naar het wachtscherm.', 'error')
             }
         },
 

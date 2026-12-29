@@ -28,4 +28,13 @@ class StaffTabletController extends Controller
 
         return response()->json(['launched' => $launched, ...TabletBoard::payload($currentTenant->id())]);
     }
+
+    /** Helderheid (en volume) van de gekozen tablets. */
+    public function display(Request $request, CurrentTenant $currentTenant): JsonResponse
+    {
+        abort_unless($currentTenant->exists(), 404, 'Geen geldige tenant gevonden.');
+        TabletBoard::display($request, $currentTenant->id(), $request->attributes->get('staff_user')?->id);
+
+        return response()->json(TabletBoard::payload($currentTenant->id()));
+    }
 }

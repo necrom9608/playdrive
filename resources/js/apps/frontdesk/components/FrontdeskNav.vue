@@ -1,11 +1,11 @@
 <template>
     <nav class="hidden xl:block">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-1 min-[1700px]:gap-2">
             <router-link
                 v-for="item in items"
                 :key="item.to"
                 :to="item.to"
-                class="inline-flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm font-semibold transition"
+                class="inline-flex items-center gap-2 rounded-2xl border px-2.5 py-3 text-sm min-[1700px]:px-4 font-semibold transition"
                 :class="isActive(item)
                     ? 'border-blue-500 bg-blue-600 text-white shadow-sm'
                     : 'border-transparent bg-transparent text-slate-200 hover:border-slate-700 hover:bg-slate-800 hover:text-white'"
@@ -15,6 +15,7 @@
                     class="h-5 w-5 shrink-0"
                 />
                 <span>{{ item.label }}</span>
+                <span v-if="item.badge" class="min-w-5 rounded-full bg-amber-500 px-1.5 text-center text-xs font-bold leading-5 text-slate-950" :title="item.badgeTitle">{{ item.badge }}</span>
             </router-link>
         </div>
     </nav>
@@ -28,6 +29,7 @@ import {
     ClipboardDocumentListIcon,
     CalendarDaysIcon,
     ClipboardDocumentCheckIcon,
+    DeviceTabletIcon,
     TicketIcon,
     IdentificationIcon,
     UsersIcon,
@@ -53,6 +55,7 @@ const iconMap = {
     identification: IdentificationIcon,
     users: UsersIcon,
     'squares-2x2': Squares2X2Icon,
+    'device-tablet': DeviceTabletIcon,
 }
 
 function isActive(item) {

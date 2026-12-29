@@ -19,9 +19,6 @@
                             {{ option.label }}
                         </button>
                     </div>
-                    <button v-if="floor.tablets.length" type="button" class="head-btn" title="Tablets op een spel zetten" @click="openTablets(null)">
-                        <DeviceTabletIcon class="h-5 w-5 text-sky-300" /> Tablets
-                    </button>
                     <button v-if="power.hasHubs" type="button" class="head-btn" :disabled="!power.canControl || power.sequenceRunning" :title="powerHint" @click="openSequence('open')">
                         <BoltIcon class="h-5 w-5 text-amber-300" /> Zaal openen
                     </button>
@@ -101,10 +98,8 @@
             :group="floor.selectedSetup.group_id ? floor.groupOf(floor.selectedSetup.group_id) : null"
             :now="serverNow"
             @close="floor.selectedSetupId = null"
-            @tablets="openTablets"
+            @tablets="(pc) => router.push({ name: 'frontdesk.tablets', query: { pc } })"
         />
-
-        <FloorTabletsDialog :open="tabletsOpen" :pc="tabletsPc" @close="tabletsOpen = false" />
 
         <PowerSequenceDialog
             :open="sequenceOpen"
@@ -121,39 +116,24 @@
         />
         <PowerHubsDialog :open="hubsOpen" :now="localNow" @close="hubsOpen = false" />
 
-        <teleport to="body">
-            <div class="pointer-events-none fixed inset-x-0 bottom-16 z-[60] flex flex-col items-center gap-2 px-4">
-                <div
-                    v-for="toast in floor.toasts"
-                    :key="toast.id"
-                    class="rounded-2xl border bg-slate-900 px-4 py-2.5 text-sm shadow-2xl"
-                    :class="{
-                        ok: 'border-emerald-500/40 text-emerald-200',
-                        info: 'border-slate-700 text-slate-200',
-                        error: 'border-rose-500/40 text-rose-200',
-                    }[toast.tone]"
-                >
-                    {{ toast.text }}
-                </div>
-            </div>
-        </teleport>
+        <FloorToasts />
     </div>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
     ArrowPathIcon,
     BoltIcon,
     Cog6ToothIcon,
-    DeviceTabletIcon,
     PowerIcon,
     Squares2X2Icon,
 } from '@heroicons/vue/24/outline'
 import FloorGroupCard from '../components/FloorGroupCard.vue'
 import FloorSetupTile from '../components/FloorSetupTile.vue'
 import FloorSetupPanel from '../components/FloorSetupPanel.vue'
-import FloorTabletsDialog from '../components/FloorTabletsDialog.vue'
+import FloorToasts from '../components/FloorToasts.vue'
 import PowerSequenceDialog from '../components/PowerSequenceDialog.vue'
 import PowerHubsDialog from '../components/PowerHubsDialog.vue'
 import ClosingChecklistDialog from '../components/ClosingChecklistDialog.vue'
@@ -161,6 +141,7 @@ import { useFloorStore } from '../stores/useFloorStore'
 import { usePowerStore } from '../stores/usePowerStore'
 import { formatWatts } from '../utils/floorState'
 
+const router = useRouter()
 const floor = useFloorStore()
 const power = usePowerStore()
 
@@ -170,8 +151,6 @@ const sequenceOpen = ref(false)
 const sequenceMode = ref('open')
 const hubsOpen = ref(false)
 const checklistOpen = ref(false)
-const tabletsOpen = ref(false)
-const tabletsPc = ref(null)
 let clock = null
 
 const zoneOptions = computed(() => [
@@ -243,6 +222,7 @@ function onChecklistCompleted() {
     if (power.hasHubs) {
         openSequence('close')
     } else {
+        floor.closeTablets()
         floor.toast('Afsluit-checklist afgerond')
     }
 }
@@ -251,13 +231,9 @@ function startSequence() {
     if (sequenceMode.value === 'open') {
         power.openFloor()
     } else {
+        floor.closeTablets()
         power.closeFloor(() => floor.shutdownAllPcs())
     }
-}
-
-function openTablets(pcId) {
-    tabletsPc.value = pcId
-    tabletsOpen.value = true
 }
 
 function refresh() {

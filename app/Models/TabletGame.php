@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Domain\Games\TabletGameArtwork;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -57,6 +58,8 @@ class TabletGame extends Model
             'needs_room'   => $this->needsRoom(),
             'uses_seat'    => $this->usesSeat(),
             'sort'         => $this->sort,
+            'logo_url'       => TabletGameArtwork::url($this, 'logo'),
+            'background_url' => TabletGameArtwork::url($this, 'background'),
         ];
     }
 }

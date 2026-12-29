@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Models\TabletGame;
 use App\Models\VenueDevice;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
@@ -25,6 +27,7 @@ class TabletGamesTest extends TestCase
         Schema::create('tenants', function (Blueprint $table) {
             $table->id();
             $table->string('name');
+            $table->string('device_admin_pin')->nullable();
             $table->boolean('is_active')->default(true);
             $table->timestamps();
         });
@@ -49,6 +52,7 @@ class TabletGamesTest extends TestCase
             '2026_12_29_200000_add_tablet_pc_to_venue_devices',
             '2026_12_29_300000_add_orientation_to_tablet_games',
             '2026_12_29_400000_set_fixed_room_for_tubegames',
+            '2026_12_29_500000_add_display_and_artwork_to_tablets',
         ] as $file) {
             Artisan::call('migrate', ['--path' => "database/migrations/{$file}.php", '--force' => true]);
         }
@@ -90,6 +94,12 @@ class TabletGamesTest extends TestCase
         $m->down();
         $this->assertSame(['ORBLES', 'ORBLES'], TabletGame::pluck('name')->all());
         $this->assertFalse(Schema::hasColumn('tablet_games', 'rooms'));
+
+        $m = require database_path('migrations/2026_12_29_500000_add_display_and_artwork_to_tablets.php');
+        $m->up();
+        $m->down();
+        $m->down();
+        $this->assertFalse(Schema::hasColumn('tablet_games', 'logo_path') || Schema::hasColumn('venue_devices', 'tablet_brightness'));
     }
 
     public function test_vaste_kamer_van_de_zaak(): void
@@ -216,6 +226,115 @@ class TabletGamesTest extends TestCase
         $this->assertSame('landscape', $stand(4));
 
         $this->postJson(self::API, ['name' => 'Nieuw', 'url' => 'https://nieuw.playmix.be'])->assertCreated()->assertJsonPath('orientation', 'landscape');
+    }
+
+    /** Een tablet met de nieuwe app: meldt zijn helderheid en volume, en krijgt de gewenste terug. */
+    private function shine(int $id, array $telemetry = []): array
+    {
+        return $this->withToken("toestel{$id}")->postJson('/api/device/v1/heartbeat', [
+            'telemetry' => $telemetry + ['battery' => 80, 'charging' => false, 'brightness' => 70, 'volume' => 33],
+        ])->assertOk()->json('settings');
+    }
+
+    private function queued(string $command): array
+    {
+        return DB::table('venue_device_commands')->where('command', $command)->orderBy('id')->get()
+            ->mapWithKeys(fn ($c) => [$c->venue_device_id => json_decode((string) $c->payload, true)])->all();
+    }
+
+    public function test_helderheid_en_volume(): void
+    {
+        $url = '/api/frontdesk/floor/tablets';
+        $settings = $this->shine(5);
+        $this->assertSame([null, null, null], [$settings['brightness'], $settings['idle_brightness'], $settings['volume']]);
+        $this->beat(4);                                  // oudere app: kent het nog niet
+        $this->getJson($url)->assertOk()
+            ->assertJsonPath('tablets.0.has_display', true)->assertJsonPath('tablets.0.brightness', 70)->assertJsonPath('tablets.0.volume', 33)
+            ->assertJsonPath('tablets.1.has_display', false)->assertJsonPath('tablets.1.brightness', null);
+
+        // Niets gekozen = allemaal. De opdracht gaat enkel naar wie ze kent, de rest volgt met de heartbeat.
+        $this->postJson("{$url}/display", ['brightness' => 40, 'volume' => 70])->assertOk()->assertJsonPath('tablets.0.brightness', 40);
+        $this->assertSame([5 => ['brightness' => 40, 'idle_brightness' => null, 'volume' => 70, 'set_volume' => true]], $this->queued('display'));
+        $this->assertSame(40, $this->shine(4)['brightness']);
+        $this->assertNull(VenueDevice::find(6)->tablet_brightness);
+
+        // Volume: eerst wat gevraagd is, dan wat de tablet meldt als iemand op de knoppen drukt.
+        $volume = fn () => $this->getJson($url)->json('tablets.0.volume');
+        $this->assertSame(70, $volume());
+        $this->shine(5, ['volume' => 73, 'volume_set' => 70]);
+        $this->assertSame(70, $volume());
+        $this->shine(5, ['volume' => 27, 'volume_set' => 70]);
+        $this->assertSame(27, $volume());
+
+        // Vanzelf dimmen, enkel voor de gekozen tablet, en ook vanuit de staff-app.
+        $this->postJson('/api/staff/tablets/display', ['device_ids' => [5, 6], 'auto_dim' => true])->assertOk()
+            ->assertJsonPath('tablets.0.auto_dim', true)->assertJsonPath('tablets.1.auto_dim', false);
+        $this->assertSame(20, $this->shine(5)['idle_brightness']);
+        $this->assertFalse(VenueDevice::find(6)->tablet_auto_dim);
+
+        $this->postJson("{$url}/display", ['device_ids' => [5]])->assertStatus(422);
+        $this->postJson("{$url}/display", ['brightness' => 0])->assertStatus(422);
+    }
+
+    public function test_zaal_sluiten_neemt_de_tablets_mee(): void
+    {
+        $this->shine(5);
+        $this->start(['pc_id' => 1, 'room' => 'KWTR']);
+        $this->postJson('/api/frontdesk/floor/tablets/close')->assertOk()->assertJsonPath('count', 2);
+        $this->assertSame(5, $this->queued('display')[5]['idle_brightness']);
+        $settings = $this->shine(5);
+        $this->assertSame([null, 5], [$settings['start_url'], $settings['idle_brightness']]);
+        $this->assertNotNull(VenueDevice::find(4)->tablet_closed_at);
+        $this->assertNull(VenueDevice::find(6)->tablet_closed_at);
+
+        $this->start(['pc_id' => 1, 'room' => 'KWTR', 'device_ids' => [5]]);   // er speelt weer iemand
+        $this->assertNull($this->shine(5)['idle_brightness']);
+        $this->assertSame(5, $this->shine(4)['idle_brightness']);
+        $this->travel(13)->hours();                                            // of het is de volgende dag
+        $this->assertNull($this->shine(4)['idle_brightness']);
+    }
+
+    public function test_bediening_van_de_gekozen_tablets(): void
+    {
+        $send = fn (array $body) => $this->postJson('/api/frontdesk/floor/tablets/commands', $body);
+        $send(['device_ids' => [5], 'command' => 'reload'])->assertStatus(422);   // niet bereikbaar
+        $this->beat(5);
+        $this->withToken('toestel6')->postJson('/api/device/v1/heartbeat', [])->assertOk();
+
+        $send(['device_ids' => [4, 5, 6], 'command' => 'identify'])->assertCreated()->assertJsonPath('count', 1);
+        $this->assertSame([5 => ['text' => 'Tablet 2', 'seconds' => 15]], $this->queued('message'));
+        $send(['device_ids' => [5], 'command' => 'message'])->assertStatus(422);
+        $send(['device_ids' => [5], 'command' => 'message', 'payload' => ['text' => ' Nog 5 minuten ', 'seconds' => 30]])->assertCreated();
+        $this->assertSame(['text' => 'Nog 5 minuten', 'seconds' => 30], $this->queued('message')[5]);
+        $send(['device_ids' => [5], 'command' => 'set_url'])->assertStatus(422);
+        $send(['device_ids' => [], 'command' => 'reload'])->assertStatus(422);
+
+        DB::table('tenants')->where('id', 1)->update(['device_admin_pin' => \App\Domain\Setups\DeviceAdminPin::hash('2468')]);
+        $this->getJson('/api/frontdesk/floor/tablets')->assertJsonPath('admin_pin_set', true);
+        $send(['device_ids' => [5], 'command' => 'reboot', 'pin' => '1111'])->assertStatus(422);
+        $send(['device_ids' => [5], 'command' => 'reboot', 'pin' => '2468'])->assertCreated();
+        $this->assertArrayHasKey(5, $this->queued('reboot'));
+    }
+
+    public function test_logo_en_achtergrond(): void
+    {
+        Storage::fake('local');
+        $game = $this->tube();
+        $this->getJson(self::API)->assertJsonPath('games.1.logo_url', 'https://tubegames.playmix.be/img/logo.webp')->assertJsonPath('games.0.logo_url', null);
+
+        $url = self::API . "/{$game->id}/artwork/logo";
+        $this->post($url, ['file' => UploadedFile::fake()->create('logo.txt', 1)], ['Accept' => 'application/json'])->assertStatus(422);
+        $first = $this->post($url, ['file' => UploadedFile::fake()->image('logo.png', 400, 200)])->assertOk()->json('logo_url');
+        $this->get($first)->assertOk()->assertHeader('Content-Type', 'image/png');
+        $second = $this->post($url, ['file' => UploadedFile::fake()->image('nieuw.jpg', 400, 200)])->assertOk()->json('logo_url');
+        $this->assertNotSame($first, $second);
+        $this->assertCount(1, Storage::disk('local')->allFiles('tablet-games'));   // het oude is weg
+
+        $this->deleteJson($url)->assertOk()->assertJsonPath('logo_url', null);
+        $this->assertSame([], Storage::disk('local')->allFiles('tablet-games'));
+        $this->post(self::API . "/{$game->id}/artwork/orientation")->assertNotFound();
+        $this->post(self::API . "/{$this->tube(2)->id}/artwork/logo", ['file' => UploadedFile::fake()->image('x.png', 40, 40)])->assertNotFound();
+        $this->get('/media/tablet-games/999/logo')->assertNotFound();
     }
 
     public function test_orbles_blijft_zoals_het_was(): void

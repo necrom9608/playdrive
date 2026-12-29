@@ -70,6 +70,10 @@ class VenueDevice extends Model
             'tablet_pc_id'       => 'integer',
             'tablet_game_id'     => 'integer',
             'tablet_played_at'   => 'datetime',
+            'tablet_brightness'  => 'integer',
+            'tablet_volume'      => 'integer',
+            'tablet_auto_dim'    => 'boolean',
+            'tablet_closed_at'   => 'datetime',
             'own_games_test'     => 'boolean',
             'own_games'          => 'array',
             'own_games_at'       => 'datetime',
@@ -122,13 +126,43 @@ class VenueDevice extends Model
                 'start_url'     => $this->start_url,
                 'allowed_hosts' => self::tabletAllowedHosts($this->start_url),
                 'orientation'   => $this->tabletOrientation(),
-            ];
+            ] + $this->tabletDisplay();
         }
 
         return [
             'idle_minutes' => $this->device_group_id ? 0 : $this->idleMinutes(),
             'group_id'     => $this->device_group_id,
         ];
+    }
+
+    /** Vanzelf dimmen op het wachtscherm, en bijna donker als de zaal gesloten is (tot de volgende dag). */
+    public const TABLET_DIM = 20;
+    public const TABLET_CLOSED = 5;
+    public const TABLET_CLOSED_HOURS = 12;
+
+    /**
+     * Helderheid en volume in procent (null = de stand van de tablet zelf). idle_brightness geldt op het
+     * wachtscherm. Gaat mee met elke heartbeat en meteen met de opdracht "display".
+     */
+    public function tabletDisplay(): array
+    {
+        $idle = match (true) {
+            (bool) $this->tablet_closed_at?->gt(now()->subHours(self::TABLET_CLOSED_HOURS)) => self::TABLET_CLOSED,
+            (bool) $this->tablet_auto_dim => min(self::TABLET_DIM, $this->tablet_brightness ?? self::TABLET_DIM),
+            default => null,
+        };
+
+        return [
+            'brightness'      => $this->tablet_brightness,
+            'idle_brightness' => $idle,
+            'volume'          => $this->tablet_volume,
+        ];
+    }
+
+    /** Kent de app op deze tablet helderheid en volume? Die meldt ze dan zelf. */
+    public function tabletHasDisplay(): bool
+    {
+        return isset($this->telemetry['brightness']);
     }
 
     /** Schermstand bij de ingestelde pagina: die van de game (zie TabletGame), anders liggend. */

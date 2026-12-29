@@ -27,13 +27,25 @@ export function switchGroup(groupId, gameId = null) {
 export function pauseGroup(groupId, paused) {
     return post(`/floor/groups/${groupId}/pause`, { paused })
 }
-// → { games, tablets, pcs }
+// → { games, tablets, pcs, admin_pin_set }
 export function fetchFloorTablets() {
     return apiFetch(url('/floor/tablets'))
 }
 // { game_id (null = wachtscherm), room, device_ids, pc_id } → { launched, games, tablets, pcs }
 export function launchFloorTablets(body) {
     return post('/floor/tablets/launch', body)
+}
+// { device_ids (leeg = alle), brightness?, volume?, auto_dim? } → { games, tablets, pcs }
+export function displayFloorTablets(body) {
+    return post('/floor/tablets/display', body)
+}
+// { device_ids, command: identify | message | reload | reboot, payload?, pin? } → { count }
+export function commandFloorTablets(body) {
+    return post('/floor/tablets/commands', body)
+}
+// Zaal sluiten: alle tablets naar het wachtscherm en dimmen → { count }
+export function closeFloorTablets() {
+    return post('/floor/tablets/close')
 }
 export function shutdownPcs() {
     return post('/floor/shutdown-pcs')

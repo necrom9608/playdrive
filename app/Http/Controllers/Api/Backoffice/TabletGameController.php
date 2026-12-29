@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Backoffice;
 
+use App\Domain\Games\TabletGameArtwork;
 use App\Domain\Setups\TabletBoard;
 use App\Http\Controllers\Controller;
 use App\Models\TabletGame;
@@ -18,6 +19,8 @@ use Illuminate\Validation\Rule;
  *   POST   /tablet-games            game toevoegen   { name, url, orientation, default_room }
  *   PUT    /tablet-games/{id}       game wijzigen
  *   DELETE /tablet-games/{id}       game verwijderen
+ *   POST   /tablet-games/{id}/artwork/{logo|background}    beeld opladen (multipart "file")
+ *   DELETE /tablet-games/{id}/artwork/{logo|background}    beeld verwijderen
  *   POST   /tablet-games/launch     { game_id (null = wachtscherm), room, device_ids[], pc_id }
  */
 class TabletGameController extends Controller
@@ -63,9 +66,34 @@ class TabletGameController extends Controller
     public function destroy(CurrentTenant $currentTenant, TabletGame $tabletGame): JsonResponse
     {
         $this->authorizeTenant($currentTenant, $tabletGame);
+        foreach (TabletGameArtwork::SLOTS as $slot) {
+            TabletGameArtwork::remove($tabletGame, $slot);
+        }
         $tabletGame->delete();
 
         return response()->json(['ok' => true]);
+    }
+
+    public function storeArtwork(Request $request, CurrentTenant $currentTenant, TabletGame $tabletGame, string $slot): JsonResponse
+    {
+        $this->authorizeTenant($currentTenant, $tabletGame);
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:8192'],
+        ], [
+            'file.mimes' => 'Kies een jpg-, png-, webp- of gif-bestand.',
+            'file.max'   => 'Het bestand mag maximaal 8 MB zijn.',
+        ]);
+        abort_unless(TabletGameArtwork::store($tabletGame, $slot, $request->file('file')), 422, 'Dit bestand kon niet als afbeelding gelezen worden.');
+
+        return response()->json($tabletGame->toPublicArray());
+    }
+
+    public function destroyArtwork(CurrentTenant $currentTenant, TabletGame $tabletGame, string $slot): JsonResponse
+    {
+        $this->authorizeTenant($currentTenant, $tabletGame);
+        TabletGameArtwork::remove($tabletGame, $slot);
+
+        return response()->json($tabletGame->toPublicArray());
     }
 
     public function launch(Request $request, CurrentTenant $currentTenant): JsonResponse

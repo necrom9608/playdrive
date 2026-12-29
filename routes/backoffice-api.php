@@ -159,6 +159,8 @@ Route::prefix('api/backoffice')->group(function () {
         Route::post('/tablet-games/launch', [TabletGameController::class, 'launch']);   // vóór {tabletGame}
         Route::put('/tablet-games/{tabletGame}', [TabletGameController::class, 'update']);
         Route::delete('/tablet-games/{tabletGame}', [TabletGameController::class, 'destroy']);
+        Route::post('/tablet-games/{tabletGame}/artwork/{slot}', [TabletGameController::class, 'storeArtwork'])->whereIn('slot', ['logo', 'background']);
+        Route::delete('/tablet-games/{tabletGame}/artwork/{slot}', [TabletGameController::class, 'destroyArtwork'])->whereIn('slot', ['logo', 'background']);
         // Groepen Playscope-toestellen met automatische rotatie (bv. racers met TeknoParrot)
         Route::get('/device-groups', [DeviceGroupController::class, 'index']);
         Route::post('/device-groups', [DeviceGroupController::class, 'store']);
