@@ -8,11 +8,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** Eigen spel dat via de server in de zaak op de toestellen komt. Zie App\Domain\Games\OwnGames. */
 class OwnGame extends Model
 {
-    protected $fillable = ['tenant_id', 'key', 'name', 'released_build', 'released_at', 'note', 'note_error'];
+    protected $fillable = ['tenant_id', 'key', 'name', 'auto_update', 'released_build', 'released_at', 'note', 'note_error'];
+
+    protected $attributes = ['auto_update' => true];
 
     protected function casts(): array
     {
         return [
+            'auto_update'    => 'boolean',
             'released_build' => 'integer',
             'released_at'    => 'datetime',
             'note_error'     => 'boolean',

@@ -15,7 +15,7 @@
             </div>
             <div>
                 <h2 class="font-semibold text-white">Testtoestel</h2>
-                <p class="mt-1 text-slate-400">Krijgt elke nieuwe versie als eerste. De andere toestellen volgen pas als jij op "Naar alle toestellen" klikt.</p>
+                <p class="mt-1 text-slate-400">Enkel voor spellen die niet vanzelf bijwerken: krijgt een nieuwe versie als eerste, de andere toestellen volgen pas na jouw klik.</p>
                 <div class="mt-2 flex flex-wrap gap-2">
                     <button
                         v-for="d in data.devices"
@@ -47,10 +47,15 @@
                         <template v-else-if="g.released_build === null">Build {{ g.latest_build }} staat klaar, nog niet vrijgegeven: enkel op het testtoestel.</template>
                         <template v-else-if="g.latest_build > g.released_build">Alle toestellen: build {{ g.released_build }} · testtoestel: build {{ g.latest_build }}</template>
                         <template v-else>Alle toestellen: build {{ g.released_build }}</template>
+                        <template v-if="!g.auto_update && g.released_build !== null"> · vastgezet</template>
                     </p>
                     <p v-if="g.note" class="mt-1 text-sm" :class="g.note_error ? 'text-rose-300' : 'text-slate-500'">Server: {{ g.note }}</p>
                 </div>
-                <div class="flex flex-wrap gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                    <label class="mr-2 flex items-center gap-2 text-sm text-slate-300" :class="{ 'opacity-50': busy }">
+                        <ToggleSwitch :model-value="g.auto_update" :disabled="busy" @update:model-value="setAuto(g, $event)" />
+                        Vanzelf bijwerken
+                    </label>
                     <button
                         v-if="g.latest_build && (g.released_build === null || g.latest_build > g.released_build)"
                         type="button"
@@ -96,7 +101,7 @@
                 Teruggedraaid:
                 <template v-for="b in rejected(g)" :key="b">
                     build {{ b }}
-                    <button type="button" :disabled="busy" class="mr-2 text-slate-300 underline hover:text-white" @click="act(() => ownGameBuild(g.id, 'restore', b))">toch weer testen</button>
+                    <button type="button" :disabled="busy" class="mr-2 text-slate-300 underline hover:text-white" @click="restore(g, b)">{{ g.auto_update ? 'toch weer gebruiken' : 'toch weer testen' }}</button>
                 </template>
             </p>
         </article>
@@ -106,7 +111,8 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ArrowUturnLeftIcon, PuzzlePieceIcon } from '@heroicons/vue/24/outline'
-import { fetchOwnGames, ownGameBuild, setOwnGameDevice, setOwnGamesTestDevice } from '../services/setupApi'
+import ToggleSwitch from '../../../components/ToggleSwitch.vue'
+import { fetchOwnGames, ownGameBuild, setOwnGameAutoUpdate, setOwnGameDevice, setOwnGamesTestDevice } from '../services/setupApi'
 
 const emit = defineEmits(['count'])
 
@@ -163,6 +169,17 @@ async function toggle(g, s, event) {
     event.target.checked = Boolean(data.value.games.find((x) => x.id === g.id)?.devices.find((x) => x.device_id === s.device_id)?.wanted)
 }
 
+function setAuto(g, auto) {
+    if (auto && g.latest_build > (g.released_build ?? 0)
+        && !window.confirm(`${g.name} vanzelf bijwerken? Build ${g.latest_build} gaat dan meteen naar alle aangevinkte toestellen.`)) return
+    act(() => setOwnGameAutoUpdate(g.id, auto))
+}
+
+function restore(g, build) {
+    if (g.auto_update && !window.confirm(`${g.name} build ${build} weer naar alle aangevinkte toestellen sturen?`)) return
+    act(() => ownGameBuild(g.id, 'restore', build))
+}
+
 function release(g) {
     if (!window.confirm(`${g.name} build ${g.latest_build} naar alle aangevinkte toestellen sturen?`)) return
     act(() => ownGameBuild(g.id, 'release', g.latest_build))
@@ -170,7 +187,7 @@ function release(g) {
 
 function rollback(g) {
     const build = previous(g)
-    if (!window.confirm(`${g.name} terugzetten naar build ${build}? Nieuwere versies worden overgeslagen, ook op het testtoestel.`)) return
+    if (!window.confirm(`${g.name} terugzetten naar build ${build}? ${g.auto_update ? 'Build ' + g.latest_build + ' wordt overgeslagen; de volgende nieuwe versie komt weer vanzelf.' : 'Nieuwere versies worden overgeslagen, ook op het testtoestel.'}`)) return
     act(() => ownGameBuild(g.id, 'rollback', build))
 }
 

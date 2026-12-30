@@ -160,6 +160,10 @@ export function fetchOwnGames() {
 export function setOwnGameDevice(gameId, deviceId, wanted) {
     return apiFetch(`${BASE}/own-games/${gameId}/devices/${deviceId}`, { method: 'PUT', body: JSON.stringify({ wanted }) })
 }
+/** auto: nieuwe versies vanzelf naar alle aangevinkte toestellen; uit = vastgezet op de huidige versie */
+export function setOwnGameAutoUpdate(gameId, auto) {
+    return apiFetch(`${BASE}/own-games/${gameId}/auto-update`, { method: 'PUT', body: JSON.stringify({ auto }) })
+}
 export function setOwnGamesTestDevice(deviceId, test) {
     return apiFetch(`${BASE}/own-games/test-devices/${deviceId}`, { method: 'PUT', body: JSON.stringify({ test }) })
 }

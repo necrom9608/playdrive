@@ -173,6 +173,7 @@ Route::prefix('api/backoffice')->group(function () {
         Route::get('/own-games', [OwnGameController::class, 'index']);
         Route::put('/own-games/test-devices/{venueDevice}', [OwnGameController::class, 'setTestDevice']);
         Route::put('/own-games/{ownGame}/devices/{venueDevice}', [OwnGameController::class, 'setDevice']);
+        Route::put('/own-games/{ownGame}/auto-update', [OwnGameController::class, 'setAutoUpdate']);
         Route::post('/own-games/{ownGame}/release', [OwnGameController::class, 'release']);
         Route::post('/own-games/{ownGame}/rollback', [OwnGameController::class, 'rollback']);
         Route::post('/own-games/{ownGame}/restore', [OwnGameController::class, 'restore']);

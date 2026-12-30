@@ -15,7 +15,10 @@ use Illuminate\Validation\ValidationException;
  *
  *   server in de zaak (spellen-sync) → reportServer(): welke versies klaarstaan; antwoord = wat moet blijven staan
  *   toestel (Playscope)              → reportDevice(): wat er staat en hoe het loopt; antwoord = wat er moet staan
- *   backoffice                       → setWanted, setTestDevice, release, rollback, restore
+ *   backoffice                       → setWanted, setAutoUpdate, setTestDevice, release, rollback, restore
+ *
+ * Een nieuwe versie wordt vanzelf vrijgegeven voor alle aangevinkte toestellen (auto_update). Staat dat uit
+ * voor een spel, dan krijgt enkel het testtoestel ze en volgen de andere na release().
  *
  * PlayDrive kan de zaak niet bereiken: server en toestellen vragen het zelf (elke minuut).
  * Een spel verdwijnt enkel van een toestel als het hier uitdrukkelijk uitgevinkt is (wanted = false),
@@ -63,6 +66,7 @@ class OwnGames
                 }
                 // Staat niet meer op de server.
                 $builds->where('available', true)->each(fn ($b) => $b->update(['available' => false]));
+                $this->releaseLatest($game);
             }
 
             // Spel niet meer gekend door de server: niets meer te installeren, wat op de toestellen staat blijft.
@@ -181,6 +185,7 @@ class OwnGames
             'name'           => $game->name,
             'note'           => $game->note,
             'note_error'     => $game->note_error,
+            'auto_update'    => $game->auto_update,
             'released_build' => $game->released_build,
             'latest_build'   => $usable->max('build'),
             'can_rollback'   => $game->released_build !== null && $usable->where('build', '<', $game->released_build)->isNotEmpty(),
@@ -218,6 +223,13 @@ class OwnGames
         $row->fill(['wanted' => $wanted, 'message' => null, 'progress' => null])->save();
     }
 
+    /** Aan: nieuwe versies vanzelf naar alle toestellen. Uit: alles blijft op de versie die nu vrijgegeven is. */
+    public function setAutoUpdate(OwnGame $game, bool $auto): void
+    {
+        $game->update(['auto_update' => $auto]);
+        $this->releaseLatest($game);
+    }
+
     /** Eén testtoestel per platform kan: elk toestel apart aan of uit. */
     public function setTestDevice(VenueDevice $device, bool $test): void
     {
@@ -250,10 +262,23 @@ class OwnGames
         });
     }
 
-    /** Een teruggedraaide versie toch weer gebruiken (eerst op het testtoestel). */
+    /** Een teruggedraaide versie toch weer gebruiken (zonder auto_update eerst enkel op het testtoestel). */
     public function restore(OwnGame $game, int $build): void
     {
         $game->builds()->where('build', $build)->update(['rejected_at' => null]);
+        $this->releaseLatest($game);
+    }
+
+    /**
+     * Met auto_update: de nieuwste bruikbare versie vrijgeven. Enkel vooruit: valt een versie even weg op
+     * de server, dan blijft de vrijgave staan.
+     */
+    private function releaseLatest(OwnGame $game): void
+    {
+        $latest = $game->auto_update ? $game->builds()->get()->filter->usable()->max('build') : null;
+        if ($latest !== null && $latest > (int) $game->released_build) {
+            $game->update(['released_build' => $latest, 'released_at' => now()]);
+        }
     }
 
     // ------------------------------------------------------------------

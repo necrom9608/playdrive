@@ -50,6 +50,7 @@ class OwnGamesTest extends TestCase
         });
         Artisan::call('migrate', ['--path' => 'database/migrations/2026_10_29_100000_create_setups_and_venue_devices_tables.php', '--force' => true]);
         Artisan::call('migrate', ['--path' => 'database/migrations/2026_12_28_100000_create_own_games_tables.php', '--force' => true]);
+        Artisan::call('migrate', ['--path' => 'database/migrations/2026_12_30_100000_add_auto_update_to_own_games.php', '--force' => true]);
 
         foreach ([1, 2] as $id) {
             DB::table('tenants')->insert(['id' => $id, 'name' => "Zaak {$id}"]);
@@ -97,6 +98,12 @@ class OwnGamesTest extends TestCase
             ->json($method, "/api/backoffice/own-games{$url}", $data);
     }
 
+    /** Alle spellen vastzetten: versies pas na release() naar de gewone toestellen. */
+    private function manual(): void
+    {
+        OwnGame::query()->update(['auto_update' => false, 'released_build' => null]);
+    }
+
     private function tick(string $game, array $devices, bool $wanted = true): void
     {
         $id = OwnGame::where('key', $game)->value('id');
@@ -105,9 +112,67 @@ class OwnGamesTest extends TestCase
         }
     }
 
+    public function test_nieuwe_versie_gaat_vanzelf_naar_alle_toestellen(): void
+    {
+        $this->server(['orbles' => [31]])->assertOk();
+        $this->assertSame([], $this->wants(2), 'niet aangevinkt = niets installeren');
+        $this->tick('orbles', [1, 2]);
+        $this->assertSame(['orbles' => 31], $this->wants(2));
+
+        $this->server(['orbles' => [31, 32]])->assertJsonPath('keep.orbles', [32]);
+        $this->assertSame(['orbles' => 32], $this->wants(1));
+        $this->assertSame(['orbles' => 32], $this->wants(2));
+        $this->admin('GET', '')->assertJsonPath('games.0.auto_update', true)->assertJsonPath('games.0.released_build', 32);
+        $this->assertSame([], $this->wants(3, 'windows'), 'niet aangevinkt');
+    }
+
+    public function test_vanzelf_en_teruggezet(): void
+    {
+        $this->server(['orbles' => [31, 32]]);
+        $this->tick('orbles', [2]);
+        $id = OwnGame::value('id');
+
+        // slechte versie: overslaan, en ze komt niet terug bij de volgende melding van de server
+        $this->admin('POST', "/{$id}/rollback", ['build' => 31])->assertOk()->assertJsonPath('games.0.released_build', 31);
+        $this->server(['orbles' => [31, 32]]);
+        $this->assertSame(['orbles' => 31], $this->wants(2));
+        $this->admin('POST', "/{$id}/restore", ['build' => 32]);
+        $this->assertSame(['orbles' => 32], $this->wants(2));
+
+        // de volgende versie komt wel weer vanzelf
+        $this->admin('POST', "/{$id}/rollback", ['build' => 31]);
+        $this->server(['orbles' => [31, 32, 33]]);
+        $this->assertSame(['orbles' => 33], $this->wants(2));
+    }
+
+    public function test_vastzetten_en_weer_vanzelf(): void
+    {
+        $this->server(['orbles' => [31]]);
+        $this->tick('orbles', [1, 2]);
+        $id = OwnGame::value('id');
+        $this->admin('PUT', "/{$id}/auto-update", ['auto' => false])->assertOk()->assertJsonPath('games.0.auto_update', false);
+        $this->server(['orbles' => [31, 32]]);
+        $this->assertSame(['orbles' => 32], $this->wants(1), 'testtoestel');
+        $this->assertSame(['orbles' => 31], $this->wants(2), 'vastgezet');
+        $this->admin('PUT', "/{$id}/auto-update", ['auto' => true])->assertJsonPath('games.0.released_build', 32);
+        $this->assertSame(['orbles' => 32], $this->wants(2));
+        $this->admin('PUT', "/{$id}/auto-update", ['auto' => false], 2)->assertNotFound();
+    }
+
+    public function test_vrijgave_blijft_als_een_versie_even_wegvalt(): void
+    {
+        $this->server(['orbles' => [31, 32]]);
+        $this->tick('orbles', [2]);
+        $this->server(['orbles' => [31]]);
+        $this->admin('GET', '')->assertJsonPath('games.0.released_build', 32);
+        $this->server(['orbles' => [31, 32]]);
+        $this->assertSame(['orbles' => 32], $this->wants(2));
+    }
+
     public function test_testtoestel_eerst_dan_alle_toestellen(): void
     {
         $this->server(['orbles' => [31]])->assertOk();
+        $this->manual();
         $this->assertSame([], $this->wants(1), 'niets aangevinkt = niets installeren');
 
         $this->tick('orbles', [1, 2]);
@@ -129,6 +194,7 @@ class OwnGamesTest extends TestCase
     public function test_vorige_versie_terugzetten(): void
     {
         $this->server(['orbles' => [31, 32, 33]]);
+        $this->manual();
         $this->tick('orbles', [1, 2]);
         $id = OwnGame::value('id');
         $this->admin('POST', "/{$id}/release", ['build' => 32]);
@@ -203,6 +269,7 @@ class OwnGamesTest extends TestCase
     public function test_server_hoort_wat_moet_blijven_staan(): void
     {
         $this->server(['orbles' => [30, 31, 32, 33, 34]]);
+        $this->manual();
         $this->tick('orbles', [1, 2]);
         $id = OwnGame::value('id');
         $this->admin('POST', "/{$id}/release", ['build' => 31]);

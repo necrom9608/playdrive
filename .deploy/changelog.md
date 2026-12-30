@@ -850,3 +850,25 @@ kolommen in arcade_sources en venue_devices.
 ## Migrations
 
 `php artisan migrate` (gebeurt automatisch bij de deploy): zet de eigen spellen die al in de catalogus staan ook in "Playmix".
+
+---
+
+## V028 - 2026-12-30 — eigen spellen werken zichzelf bij
+
+## Wat dit toevoegt
+
+- Een nieuwe versie van een eigen spel gaat vanzelf naar alle toestellen waar het spel aangevinkt is, zodra er
+  niemand speelt. "Naar alle toestellen" is niet meer nodig.
+- Per spel de schakelaar "Vanzelf bijwerken" (standaard aan). Uit = het spel blijft op de huidige versie; een nieuwe
+  gaat dan enkel naar het testtoestel, zoals vroeger.
+- "Terug naar build X" slaat de slechte versie over; de volgende nieuwe versie komt weer vanzelf.
+- `PUT /api/backoffice/own-games/{id}/auto-update`.
+
+## Migrations
+
+`php artisan migrate` (gebeurt automatisch bij de deploy): own_games.auto_update, standaard aan.
+
+## Handmatige stappen
+
+Eerst Playscope uitrollen en wachten tot de toestellen bijgewerkt zijn: oudere versies herkennen een draaiend eigen
+spel op Bazzite niet altijd, en zouden het dan tijdens het spelen kunnen vervangen.
